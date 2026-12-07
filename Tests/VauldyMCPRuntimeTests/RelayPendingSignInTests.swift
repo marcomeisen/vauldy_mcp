@@ -93,7 +93,8 @@ struct RelayPendingSignInTests {
         let profileBefore = try Data(contentsOf: fixture.profileURL)
         let result = try fixture.store.cancelPendingSignIn(
             expectedPairID: try #require(fixture.pending.pairID), profileID: fixture.profile.connectionID)
-        let saved = try #require(fixture.store.load())
+        let stored = try fixture.store.load()
+        let saved = try #require(stored)
         #expect(result.serviceToken == fixture.pending.serviceToken)
         #expect(saved.serviceToken == fixture.pending.serviceToken)
         #expect(!saved.paired && saved.pairID == nil && saved.deviceToken == nil)
