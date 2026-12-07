@@ -1197,10 +1197,16 @@ public actor ReadOnlyMCPRuntime {
             [card.title] + card.fields.flatMap { [$0.value, $0.quote] }
         } ?? []
         let sourceSections = VauldyDocumentCore.VaultPageMarkedText.sections(in: document.ocrText).map(\.text)
-        let contents = [document.title, document.sourceName, document.summary] + sourceSections + metadata + metadataNames
-            + document.entities.map { "\($0.type): \($0.value)\n\($0.sourceSnippet)" } + entityNames
-            + document.contentFacts.map { "\($0.label): \($0.value)\n\($0.sourceSnippet)" }
-            + document.deadlines.map { "\($0.title)\n\($0.sourceSnippet)" }
+        // Keep this order stable: the privacy session sees exactly the same
+        // source material, without an overloaded array-concatenation chain.
+        var contents: [String] = [document.title, document.sourceName, document.summary]
+        contents.append(contentsOf: sourceSections)
+        contents.append(contentsOf: metadata)
+        contents.append(contentsOf: metadataNames)
+        contents.append(contentsOf: document.entities.map { "\($0.type): \($0.value)\n\($0.sourceSnippet)" })
+        contents.append(contentsOf: entityNames)
+        contents.append(contentsOf: document.contentFacts.map { "\($0.label): \($0.value)\n\($0.sourceSnippet)" })
+        contents.append(contentsOf: document.deadlines.map { "\($0.title)\n\($0.sourceSnippet)" })
         guard contents.reduce(0, { $0 + $1.utf8.count }) <= 1_000_000 else { throw MCPAccessError.tooLarge }
         do { return try IdentifierPrivacySession(contents: contents) }
         catch { throw MCPAccessError.privacy }
