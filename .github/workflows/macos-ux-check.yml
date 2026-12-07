@@ -1,0 +1,133 @@
+name: Vauldy macOS UX check
+
+on:
+  push:
+    branches:
+      - feature/vereinfachter-ux-flow
+    paths:
+      - '.github/workflows/macos-ux-check.yml'
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - 'scripts/mcp/**'
+      - 'assets/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vauldy-ux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native-check:
+    if: github.repository == 'marcomeisen/vauldy_mcp' && github.ref == 'refs/heads/feature/vereinfachter-ux-flow'
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      # Explicit installed toolchain; macos-15 is the standard Apple Silicon runner.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      PYTHONUNBUFFERED: '1'
+      VAULDY_CHECK_OUTPUT: ${{ runner.temp }}/vauldy-ux-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact branch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Record the native toolchain and dependency lock
+        run: |
+          set -euo pipefail
+          mkdir -p "$VAULDY_CHECK_OUTPUT/logs"
+          {
+            sw_vers
+            xcodebuild -version
+            swift --version
+            git rev-parse HEAD
+            shasum -a 256 Package.resolved
+          } 2>&1 | tee "$VAULDY_CHECK_OUTPUT/logs/toolchain.log"
+
+      - name: Build and run the complete synthetic Swift suite
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          swift test --disable-sandbox --disable-automatic-resolution --jobs 4 --no-parallel \
+            2>&1 | tee "$VAULDY_CHECK_OUTPUT/logs/swift-tests.log"
+          git diff --exit-code -- Package.resolved
+
+      - name: Build a fresh ad-hoc preview package
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/package.py \
+            --output "$VAULDY_CHECK_OUTPUT/package" \
+            --name Vauldy-UX-Preview \
+            --identity - \
+            2>&1 | tee "$VAULDY_CHECK_OUTPUT/logs/package.log"
+
+      - name: Check the packaged stdio boundary with synthetic documents
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/smoke_test.py \
+            "$VAULDY_CHECK_OUTPUT/package/Vauldy-UX-Preview.app/Contents/Resources/vauldy-mcp" \
+            2>&1 | tee "$VAULDY_CHECK_OUTPUT/logs/stdio-smoke.log"
+
+      - name: Check native startup leaves the synthetic archive unchanged
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/setup_startup_smoke_test.py \
+            "$VAULDY_CHECK_OUTPUT/package/Vauldy-UX-Preview.app" \
+            2>&1 | tee "$VAULDY_CHECK_OUTPUT/logs/setup-startup.log"
+
+      - name: Verify the tested package provenance
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- Package.resolved
+          python3 - <<'PY' | tee "$VAULDY_CHECK_OUTPUT/logs/package-provenance.log"
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+
+          output = Path(os.environ['VAULDY_CHECK_OUTPUT']) / 'package'
+          source = output / 'Vauldy-UX-Preview.app/Contents/Resources/release.json'
+          manifest = json.loads(source.read_text())
+          assert manifest['sourceCommit'] == os.environ['GITHUB_SHA'], 'Package commit differs from the checked commit'
+          assert manifest['buildMode'] == 'release', 'Package must contain a fresh release build'
+          assert manifest['architectures'] == ['arm64'], 'Unexpected preview architecture'
+          assert manifest['minimumMacOS'] == '14.0', 'Unexpected deployment target'
+          shutil.copyfile(source, output / 'release.json')
+          print(json.dumps(manifest, indent=2, sort_keys=True))
+          PY
+
+      # ZIP packaging preserves the app's executable bits and its ad-hoc signatures.
+      # This is a branch test artifact, not a release, installation or deployment.
+      - name: Upload the checked Apple Silicon preview
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vauldy-ux-preview-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.VAULDY_CHECK_OUTPUT }}/package/Vauldy-UX-Preview.zip
+            ${{ env.VAULDY_CHECK_OUTPUT }}/package/SHA256SUMS
+            ${{ env.VAULDY_CHECK_OUTPUT }}/package/release.json
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload check logs even after a failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vauldy-ux-check-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.VAULDY_CHECK_OUTPUT }}/logs/
+          if-no-files-found: warn
+          retention-days: 14

@@ -6,19 +6,26 @@ import VauldyMCPRuntime
 struct SetupDocumentsView: View {
     @ObservedObject var model: SetupModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 20) {
             SetupDocumentSource(model: model)
-            if !model.connections.isEmpty { SetupConnectionPicker(model: model) }
-            HStack {
-                if let profile = model.activeConnection,
-                   model.vaultURL == LocalDocumentStore.resolvedSnapshotURL(URL(fileURLWithPath: profile.vaultPath)) {
-                    Text("\(SetupText.documents(profile.allowedDocumentIDs.count)) für \(profile.connectionName) freigegeben")
-                    Spacer()
-                    Button("Freigabe bearbeiten") { model.startInventoryWorkflow(profile: profile) }
-                } else {
-                    Button("Chatbot verbinden", action: model.newConnection)
+            if model.connections.count > 1 { SetupConnectionPicker(model: model) }
+            if let profile = model.activeConnection,
+               model.vaultURL == LocalDocumentStore.resolvedSnapshotURL(URL(fileURLWithPath: profile.vaultPath)) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(profile.enabled
+                        ? "\(SetupText.documents(profile.allowedDocumentIDs.count)) für \(profile.connectionName) freigegeben"
+                        : "Dokumentzugriff für \(profile.connectionName) pausiert")
+                        .font(SetupDesign.caption)
+                        .foregroundStyle(SetupDesign.secondary)
+                    Button("Auswahl für \(profile.connectionName) prüfen") { model.startInventoryWorkflow(profile: profile) }
+                        .buttonStyle(.borderless)
                 }
-            }.disabled(model.busy || model.importing)
+                .disabled(model.busy || model.importing)
+            } else if !model.documents.isEmpty {
+                Button("Dokumente mit ChatGPT verwenden") { model.beginSimpleSetup() }
+                    .buttonStyle(.borderless)
+                    .disabled(model.busy || model.importing)
+            }
             SetupDocumentList(model: model)
         }
     }
@@ -27,31 +34,38 @@ struct SetupDocumentsView: View {
 struct SetupDocumentSource: View {
     @ObservedObject var model: SetupModel
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Button("Dateien hinzufügen …", systemImage: "square.and.arrow.down", action: model.chooseImports)
-                    .buttonStyle(.borderedProminent)
-                Button("Ordner hinzufügen …", systemImage: "folder.badge.plus") { model.section = .folders }
-                Menu("Weitere Quellen") {
-                    Button("Anderen lokalen Dokumentbestand laden", action: model.openLocalStore)
-                    Button("Beispieldokument ausprobieren", action: model.useExample)
-                    Divider()
-                    Button("Archivdatei auswählen …", action: model.chooseVault)
-                }.fixedSize()
+        VStack(alignment: .leading, spacing: 12) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { sourceActions }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 10) { sourceActions }
             }
-            HStack {
-                if model.watchedFolders.contains(where: model.watchNeedsAccess) {
-                    Button("Ordnerzugriff prüfen") { model.section = .folders }
-                        .font(.caption).foregroundStyle(.secondary)
-                } else if model.watchedFolders.contains(where: \.enabled) && model.watchRunning {
-                    Text("Ordnerüberwachung aktiv").font(.caption).foregroundStyle(.secondary)
-                }
-                if model.watchedFolders.contains(where: \.enabled) && !model.watchRunning {
-                    Text("Ordnerüberwachung angehalten").font(.caption).foregroundStyle(.secondary)
-                    Button("Überwachung starten") { Task { await model.refreshWatchedFolders(resume: true) } }
+            if model.watchedFolders.contains(where: model.watchNeedsAccess) {
+                Button("Ein Ordner braucht erneut Zugriff") { model.navigate(.folders) }
+                    .font(SetupDesign.caption).foregroundStyle(SetupDesign.warning)
+                    .buttonStyle(.borderless)
+            } else if model.watchedFolders.contains(where: \.enabled) && !model.watchRunning {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Neue Dateien aus deinen Ordnern werden gerade nicht übernommen.")
+                        .font(SetupDesign.caption).foregroundStyle(SetupDesign.secondary)
+                    Button("Ordnerüberwachung fortsetzen") { Task { await model.refreshWatchedFolders(resume: true) } }
+                        .buttonStyle(.borderless)
                 }
             }
         }.disabled(model.busy || model.importing)
+    }
+
+    @ViewBuilder private var sourceActions: some View {
+        Button("Dokumente hinzufügen", systemImage: "plus", action: model.chooseDocuments)
+            .buttonStyle(SetupPrimaryButtonStyle())
+        Menu("Weitere Möglichkeiten") {
+            Button("Ordner automatisch beobachten") { model.navigate(.folders) }
+            Divider()
+            Button("Anderen lokalen Dokumentbestand laden", action: model.openLocalStore)
+            Button("Beispieldokument ausprobieren", action: model.useExample)
+            Button("Archivdatei auswählen …", action: model.chooseVault)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
     }
 }
 
@@ -62,31 +76,33 @@ struct SetupDocumentList: View {
     private struct ReviewSelection: Identifiable { let id: UUID; var page: Int? = nil; var quote: String? = nil; var focus: LocalDocumentQuality.Focus? = nil }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("\(SetupText.documents(model.documents.count)) " + (model.isLocalVault ? "im lokalen Bestand" : "im ausgewählten Archiv"),
-                  systemImage: "tray.full")
-                .font(.headline)
+            Text(SetupText.documents(model.documents.count))
+                .font(.system(size: 13, weight: .semibold))
                 .accessibilityIdentifier("document-inventory-total")
 
             if let imported = model.shownImportDocumentIDs {
-                HStack {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Importauswahl · \(SetupText.documents(imported.count))").font(.callout.weight(.medium))
                     Button("Alle Dokumente wieder anzeigen") { model.shownImportDocumentIDs = nil }
+                        .buttonStyle(.borderless)
                 }
             }
-            HStack {
+            VStack(alignment: .leading, spacing: 10) {
                 TextField("Dokumente suchen", text: $model.documentSearch).textFieldStyle(.roundedBorder)
                 Picker("Filter", selection: $model.documentFilter) {
                     ForEach(SetupDocumentFilter.allCases, id: \.self) { Text($0.title).tag($0) }
-                }.labelsHidden().frame(width: 220)
+                }.fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 280, alignment: .leading)
             }
             if !model.showingSetup && model.isLocalVault {
                 DisclosureGroup("Text erneut lesen", isExpanded: $model.showOCROptions) {
-                    HStack {
-                        Button("Treffer auswählen (\(model.visibleOCRDocumentIDs.count))") { model.ocrSelected.formUnion(model.visibleOCRDocumentIDs) }
-                            .disabled(model.visibleOCRDocumentIDs.isSubset(of: model.ocrSelected))
-                            .help("Wählt alle Treffer der aktuellen Suche und Filter zum erneuten Lesen aus, auch unterhalb des sichtbaren Fensterausschnitts.")
-                        Button("Auswahl aufheben") { model.ocrSelected.removeAll() }.disabled(model.ocrSelected.isEmpty)
-                        Spacer()
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Button("Treffer auswählen (\(model.visibleOCRDocumentIDs.count))") { model.ocrSelected.formUnion(model.visibleOCRDocumentIDs) }
+                                .disabled(model.visibleOCRDocumentIDs.isSubset(of: model.ocrSelected))
+                                .help("Wählt alle Treffer der aktuellen Suche und Filter zum erneuten Lesen aus, auch unterhalb des sichtbaren Fensterausschnitts.")
+                            Button("Auswahl aufheben") { model.ocrSelected.removeAll() }.disabled(model.ocrSelected.isEmpty)
+                        }
                         Text("\(model.selectedOCRDocuments.count) zum erneuten Lesen ausgewählt").font(.callout).foregroundStyle(.secondary)
                         Button("Ausgewählten Text erneut lesen", systemImage: "arrow.clockwise", action: model.retrySelectedOCR)
                             .disabled(model.selectedOCRDocuments.isEmpty)
@@ -109,77 +125,147 @@ struct SetupDocumentList: View {
             } else {
                 LazyVStack(spacing: 0) {
                     ForEach(model.filteredDocuments, id: \.id) { document in
-                        HStack(alignment: .top, spacing: 12) {
-                            if model.showOCROptions && !model.showingSetup && model.isLocalVault {
-                                Toggle("\(model.documentDisplayName(document)) für Texterkennung auswählen", isOn: Binding(get: { model.ocrSelected.contains(document.id) }, set: { value in
-                                    if value { model.ocrSelected.insert(document.id) } else { model.ocrSelected.remove(document.id) }
-                                })).labelsHidden()
-                                    .accessibilityLabel("\(model.documentDisplayName(document)) für Texterkennung auswählen")
-                                    .disabled(model.busy || model.importing || (!model.canRetryOCR(document) && !model.ocrSelected.contains(document.id)))
-                            }
-                            Image(systemName: "doc.text").foregroundStyle(.secondary)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(model.documentDisplayName(document)).font(.body.weight(.medium)).help(document.sourceName)
-                                if model.usesFilenameInsteadOfGeneratedTitle(document) {
-                                    Text("Dateiname · automatische Überschrift nicht belegt")
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                DisclosureGroup("Titelangaben") {
-                                    Text("Originaldatei: \(document.sourceName)")
-                                    if let title = document.generatedTitle { Text("Automatischer Titel: \(title)") }
-                                    if let title = document.manualTitle { Text("Eigene Bezeichnung: \(title)") }
-                                    if model.isLocalVault {
-                                        Button("Titel neu bestimmen") { model.regenerateTitle(document) }
-                                            .disabled(model.busy || model.importing || [.queued, .recognizing].contains(document.localImport?.state))
-                                            .help("Bestimmt den automatischen Titel aus dem gespeicherten Text. Eigene Titel, Belegzeilen und Chatbot-Freigaben bleiben erhalten.")
-                                            .accessibilityIdentifier("document-retitle")
-                                    }
-                                }.font(.caption).foregroundStyle(.secondary)
-                                HStack(spacing: 10) {
-                                    Text(model.documentSharingLabel(document))
-                                    if !model.isLocalVault || document.localImport == nil {
-                                        Text(model.importLabel(document, compact: true))
-                                    }
-                                }.font(.caption).foregroundStyle(.secondary)
-                                if let step = SetupDocumentGuidance(document).nextStep {
-                                    Text(step).font(.caption).foregroundStyle(.secondary)
-                                }
-                                if let metadata = document.localImport {
-                                    Text((document.pageCount.map { SetupText.pages($0) } ?? "Seitenzahl offen") + " · " + (metadata.originalReference == nil ? "Lokale Kopie" : "Originalverweis"))
-                                        .font(.caption).foregroundStyle(.tertiary)
-                                }
-                                Text(SetupText.importTimestamp(document.importedAt))
-                                    .font(.caption).foregroundStyle(.secondary)
-                                    .help("Zeitpunkt des Imports in diesen Bestand, angezeigt in der lokalen Mac-Zeitzone. Kein Dokumentdatum und kein Zeitpunkt eines späteren OCR-Laufs.")
-                                    .accessibilityIdentifier("document-import-timestamp")
-                                if model.isLocalVault, let review = LocalDocumentReview(document) {
-                                    SetupDocumentQualityView(quality: review.quality, documentName: model.documentDisplayName(document)) { focus in
-                                        reviewSelection = .init(id: document.id, page: focus.page, quote: focus.quote, focus: focus)
-                                    }
-                                }
-                                SetupDocumentAnalysisView(document: document, openEvidence: model.isLocalVault ? { field in
-                                    reviewSelection = .init(id: document.id, page: field.page, quote: field.quote)
-                                } : nil)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
-                            if model.isLocalVault {
-                                Button("Original anzeigen") { model.preview(document) }
-                                    .accessibilityLabel("Original von \(model.documentDisplayName(document)) anzeigen")
-                                if let state = document.localImport?.state, ![.queued, .recognizing].contains(state) {
-                                    Button("Fundstellen ansehen") { reviewSelection = .init(id: document.id) }
-                                        .help("Vergleicht Original und gespeicherten Text. Startet keine Texterkennung.")
-                                        .accessibilityLabel("Fundstellen für \(model.documentDisplayName(document)) ansehen")
-                                        .accessibilityIdentifier("document-text-review")
-                                }
-                            }
-                        }.padding(14)
-                        Divider()
+                        documentRow(document)
+                        Divider().overlay(SetupDesign.line)
                     }
-                }.background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                }.setupPanel()
             }
         }.id(Self.scrollAnchor)
             .sheet(item: $reviewSelection) { item in
                 SetupQualityReviewView(model: model, documentID: item.id, reportID: nil, initialPage: item.page, initialQuote: item.quote, initialFocus: item.focus)
             }
+    }
+
+    private func documentRow(_ document: VaultDocument) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            if model.showOCROptions && !model.showingSetup && model.isLocalVault {
+                Toggle("\(model.documentDisplayName(document)) für Texterkennung auswählen", isOn: Binding(get: { model.ocrSelected.contains(document.id) }, set: { value in
+                    if value { model.ocrSelected.insert(document.id) } else { model.ocrSelected.remove(document.id) }
+                })).labelsHidden()
+                    .accessibilityLabel("\(model.documentDisplayName(document)) für Texterkennung auswählen")
+                    .disabled(model.busy || model.importing || (!model.canRetryOCR(document) && !model.ocrSelected.contains(document.id)))
+            }
+            Image(systemName: "doc.text")
+                .foregroundStyle(SetupDesign.secondary)
+                .padding(.top, 3)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .top, spacing: 18) {
+                        documentHeading(document)
+                        Spacer(minLength: 4)
+                        originalButton(document)
+                    }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 10) {
+                        documentHeading(document)
+                        originalButton(document)
+                    }
+                }
+                documentWarning(document)
+                DisclosureGroup("Details und Fundstellen") {
+                    documentDetails(document).padding(.top, 10)
+                }
+                .font(SetupDesign.caption)
+                .foregroundStyle(SetupDesign.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(16)
+    }
+
+    private func documentHeading(_ document: VaultDocument) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(model.documentDisplayName(document))
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(SetupDesign.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(document.sourceName)
+            Text(sharingLabel(document))
+                .font(SetupDesign.caption)
+                .foregroundStyle(SetupDesign.secondary)
+        }
+    }
+
+    private func sharingLabel(_ document: VaultDocument) -> String {
+        if let profile = model.activeConnection, !profile.enabled,
+           model.vaultURL == LocalDocumentStore.resolvedSnapshotURL(URL(fileURLWithPath: profile.vaultPath)),
+           profile.allowedDocumentIDs.contains(document.id) {
+            return "Freigabe für \(profile.connectionName) pausiert"
+        }
+        return model.documentSharingLabel(document)
+    }
+
+    @ViewBuilder private func originalButton(_ document: VaultDocument) -> some View {
+        if model.isLocalVault {
+            Button("Original anzeigen") { model.preview(document) }
+                .font(SetupDesign.caption)
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Original von \(model.documentDisplayName(document)) anzeigen")
+        }
+    }
+
+    @ViewBuilder private func documentWarning(_ document: VaultDocument) -> some View {
+        let guidance = SetupDocumentGuidance(document)
+        if document.localImport?.originalState == .changed || document.localImport?.originalState == .unavailable {
+            Label(guidance.textStatus, systemImage: "exclamationmark.circle")
+                .font(SetupDesign.caption)
+                .foregroundStyle(SetupDesign.warning)
+        } else if let review = LocalDocumentReview(document), review.quality.requiresCoverageAttention {
+            Label(review.quality.headline, systemImage: "exclamationmark.circle")
+                .font(SetupDesign.caption)
+                .foregroundStyle(SetupDesign.warning)
+                .accessibilityLabel("Prüfhinweis: \(review.quality.headline)")
+                .accessibilityIdentifier("document-quality-summary")
+        } else if guidance.needsTextReview {
+            Label("Textstellen bitte prüfen", systemImage: "exclamationmark.circle")
+                .font(SetupDesign.caption)
+                .foregroundStyle(SetupDesign.warning)
+        } else if guidance.nextStep != nil {
+            Label(guidance.textStatus, systemImage: "info.circle")
+                .font(SetupDesign.caption)
+                .foregroundStyle(SetupDesign.secondary)
+        }
+    }
+
+    private func documentDetails(_ document: VaultDocument) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if model.usesFilenameInsteadOfGeneratedTitle(document) {
+                Text("Angezeigt wird der Dateiname. Eine automatische Überschrift ist noch nicht belegt.")
+            }
+            Text("Originaldatei: \(document.sourceName)").textSelection(.enabled)
+            if let title = document.generatedTitle { Text("Automatischer Titel: \(title)") }
+            if let title = document.manualTitle { Text("Eigene Bezeichnung: \(title)") }
+            if model.isLocalVault {
+                Button("Titel neu bestimmen") { model.regenerateTitle(document) }
+                    .disabled(model.busy || model.importing || [.queued, .recognizing].contains(document.localImport?.state))
+                    .help("Bestimmt den automatischen Titel aus dem gespeicherten Text. Eigene Titel, Belegzeilen und Chatbot-Freigaben bleiben erhalten.")
+                    .accessibilityIdentifier("document-retitle")
+            }
+            if let metadata = document.localImport {
+                Text((document.pageCount.map { SetupText.pages($0) } ?? "Seitenzahl offen") + " · " + (metadata.originalReference == nil ? "Lokale Kopie" : "Originalverweis"))
+            } else {
+                Text(model.importLabel(document, compact: true))
+            }
+            Text(SetupText.importTimestamp(document.importedAt))
+                .help("Zeitpunkt des Imports in diesen Bestand, angezeigt in der lokalen Mac-Zeitzone. Kein Dokumentdatum und kein Zeitpunkt eines späteren OCR-Laufs.")
+                .accessibilityIdentifier("document-import-timestamp")
+            if let step = SetupDocumentGuidance(document).nextStep { Text(step) }
+            if model.isLocalVault, let review = LocalDocumentReview(document) {
+                SetupDocumentQualityView(quality: review.quality, documentName: model.documentDisplayName(document)) { focus in
+                    reviewSelection = .init(id: document.id, page: focus.page, quote: focus.quote, focus: focus)
+                }
+                if let state = document.localImport?.state, ![.queued, .recognizing].contains(state) {
+                    Button("Fundstellen ansehen") { reviewSelection = .init(id: document.id) }
+                        .help("Vergleicht Original und gespeicherten Text. Startet keine Texterkennung.")
+                        .accessibilityLabel("Fundstellen für \(model.documentDisplayName(document)) ansehen")
+                        .accessibilityIdentifier("document-text-review")
+                }
+            }
+            SetupDocumentAnalysisView(document: document, openEvidence: model.isLocalVault ? { field in
+                reviewSelection = .init(id: document.id, page: field.page, quote: field.quote)
+            } : nil)
+        }
+        .font(SetupDesign.caption)
     }
 }
 
@@ -193,19 +279,19 @@ struct SetupFoldersView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Einmaliger Import").font(.headline)
                 Button("Ordner einmal importieren …", action: model.chooseFolderImport)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(SetupPrimaryButtonStyle())
                 Text("Vauldy durchsucht die gewählten Ordner einmal und verknüpft die Originale.").font(.caption).foregroundStyle(.secondary)
             }.disabled(model.busy || model.importing)
             Divider()
             VStack(alignment: .leading, spacing: 8) {
                 Text("Automatische Ordnerüberwachung").font(.headline)
-                HStack {
+                VStack(alignment: .leading, spacing: 10) {
                     Button("Ordner zur Überwachung hinzufügen …", systemImage: "folder.badge.plus") { model.chooseWatchedFolders() }
                     Toggle("Unterordner einbeziehen", isOn: $model.watchRecursive).help("Gilt für neu hinzugefügte Ordner.")
                 }
             }.disabled(model.busy || model.importing)
             Text("PDFs, Bilder und EML-Dateien erscheinen automatisch unter „Dokumente“. Anhänge aus E-Mails werden separat übernommen. Verschobene, gelöschte oder geänderte Originale können einen erneuten Zugriff erfordern. Neue Dokumente bleiben bis zu deiner ausdrücklichen Freigabe für Chatbots gesperrt.").foregroundStyle(.secondary)
-            HStack {
+            VStack(alignment: .leading, spacing: 10) {
                 Button("Bestehende Kopien prüfen …", action: model.inspectOriginalMigration)
                 Button("Originalzugriff prüfen", action: model.checkOriginals)
             }.disabled(model.busy || model.importing)
@@ -213,10 +299,8 @@ struct SetupFoldersView: View {
             ForEach(model.watchedFolders, id: \.id) { folder in
                 VStack(alignment: .leading, spacing: 12) {
                     Label(URL(fileURLWithPath: folder.path).lastPathComponent, systemImage: "folder").font(.headline)
-                    Text(folder.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    HStack {
-                        Text(model.watchLabel(folder)).font(.callout)
-                        Spacer()
+                    Text(model.watchLabel(folder)).font(.callout)
+                    VStack(alignment: .leading, spacing: 10) {
                         if model.watchNeedsAccess(folder) {
                             Button("Ordner erneut auswählen …") { model.chooseWatchedFolders(reselecting: folder) }
                         }
@@ -224,7 +308,10 @@ struct SetupFoldersView: View {
                         Button("Entfernen", role: .destructive) { removeCandidate = folder }
                     }
                     Text(folder.recursive ? "Mit Unterordnern" : "Ohne Unterordner").font(.caption).foregroundStyle(.secondary)
-                }.padding(18).background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                    DisclosureGroup("Speicherort") {
+                        Text(folder.path).font(SetupDesign.caption).foregroundStyle(SetupDesign.secondary).textSelection(.enabled)
+                    }.font(SetupDesign.caption)
+                }.padding(18).frame(maxWidth: .infinity, alignment: .leading).setupPanel()
             }
             if !model.watchFailure.isEmpty { SetupNotice(text: model.watchFailure, warning: true) }
             if model.watchedFolders.contains(where: \.enabled) && !model.watchRunning {
@@ -232,6 +319,7 @@ struct SetupFoldersView: View {
             }
             Text("Beim Pausieren werden bereits gestartete Importe abgeschlossen. Entfernen eines Ordners löscht keine importierten Dokumente.").font(.callout).foregroundStyle(.secondary)
         }
+        .foregroundStyle(SetupDesign.text)
         .confirmationDialog("Ordnerüberwachung entfernen?", isPresented: Binding(get: { removeCandidate != nil }, set: { if !$0 { removeCandidate = nil } }), titleVisibility: .visible) {
             if let folder = removeCandidate {
                 Button("Ordner entfernen", role: .destructive) { model.changeWatchedFolder(folder, remove: true); removeCandidate = nil }
@@ -250,58 +338,115 @@ struct SetupSettingsView: View {
     @State private var confirmRollback = false
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
-            GroupBox {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text("Software auf diesem Mac").font(.headline)
-                    LabeledContent("Diese App", value: MCPBuild.version)
-                    LabeledContent("Kennung dieser App", value: MCPBuildIdentity.running ?? "Unbekannt")
-                    LabeledContent("Kennung des mitgelieferten Dienstes", value: model.software?.availableBuildID ?? "Noch nicht geprüft")
-                    LabeledContent("Kennung des installierten Dienstes", value: model.software?.installedBuildID ?? "Unbekannt / älteres Paket")
-                    LabeledContent("Dokumentspeicher", value: model.localStore.storageKind == "sqlite" ? "Lokale Datenbank" : "Lokale Dokumentdatei")
-                    LabeledContent("Installierter Server", value: model.software?.installedVersion ?? "Noch nicht verifiziert")
-                    Text(model.software?.state == .current ? "Die installierten Programme entsprechen dieser App." : "Installiere die Programme aus dieser App. Freigaben, pausierte Zugriffe und Chatbot-Verbindungen bleiben erhalten.").foregroundStyle(.secondary)
-                    HStack {
-                        if model.software?.state == .notInstalled {
-                            Button("Installation starten") { model.showingInstallation = true }.disabled(model.busy)
-                        } else {
-                            Button("Software aktualisieren", action: model.updateSoftware)
-                                .disabled(model.busy || model.software?.state != .updateAvailable)
-                        }
-                        if model.software?.canRollback == true {
-                            Button("Vorversion wiederherstellen") { confirmRollback = true }
-                                .disabled(model.busy)
-                                .confirmationDialog("Vorherigen Programmsatz aktivieren?", isPresented: $confirmRollback) {
-                                    Button("Vorversion aktivieren", action: model.rollbackSoftware)
-                                }
-                        }
-                        Button("Erneut prüfen") { model.software = nil; Task { await model.refreshManagement(checkBindings: true) } }
-                    }
-                    Text("Bereits laufende Server verwenden ihre bisherige Version bis zum nächsten Start durch den Chatbot.").font(.caption).foregroundStyle(.secondary)
-                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 10) {
+                settingsDestination("Verbindungen", detail: "ChatGPT und andere Assistenten verwalten.", symbol: "bubble.left.and.bubble.right", section: .connections)
+                settingsDestination("Ordner", detail: "Neue Dokumente automatisch übernehmen.", symbol: "folder", section: .folders)
             }
-            GroupBox {
+
+            software
+
+            DisclosureGroup("Menüleiste") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Statusmenü").font(.headline)
-                    Text("Verbindungen, Dokumentzugriff und Ordnerüberwachung direkt in der Menüleiste prüfen und verwalten.").foregroundStyle(.secondary)
+                    Text("Verbindung und Dokumentzugriff direkt in der Menüleiste ansehen.")
+                        .foregroundStyle(SetupDesign.secondary)
                     Button("Statusanzeige öffnen", action: model.showStatusMenu)
                     if !model.statusMenuFailure.isEmpty { SetupNotice(text: model.statusMenuFailure, warning: true) }
-                    Text("„Statusanzeige beenden“ schließt nur die Anzeige. Server und Importe laufen weiter.").font(.caption).foregroundStyle(.secondary)
-                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("„Statusanzeige beenden“ schließt nur die Anzeige. Die Verbindung und laufende Importe bleiben bestehen.")
+                        .font(SetupDesign.caption).foregroundStyle(SetupDesign.secondary)
+                }.padding(.top, 12)
             }
-            GroupBox {
+
+            DisclosureGroup("Speicher und Datenschutz") {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("Speicher und Datenschutz").font(.headline)
-                    Text("MCP gibt ausschließlich die pro Verbindung ausgewählten Dokumente lesend frei. Dein Chatbot kann angeforderte Inhalte an seinen Anbieter übertragen. Lokale Texterkennung und Originale bleiben in diesem Bestand auf dem Mac.").foregroundStyle(.secondary)
+                    Text("Dein Assistent kann aufbereiteten Text aus den ausdrücklich freigegebenen Dokumenten abrufen. Persönliche Angaben können enthalten sein. Originale und Texterkennung bleiben auf deinem Mac.")
+                        .foregroundStyle(SetupDesign.secondary)
                     Button("Lokalen Vauldy-Ordner öffnen") { NSWorkspace.shared.open(model.installation.root) }
                     DisclosureGroup("Erweiterte Verwaltung") {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(model.installation.root.path).font(.caption).textSelection(.enabled)
+                            Text(model.installation.root.path).font(SetupDesign.caption).textSelection(.enabled)
                             Button("Importdienst nach laufendem Auftrag beenden", action: model.stopWorker)
-                            Text("Damit wird auch die Ordnerüberwachung angehalten. Du kannst sie unter „Dokumente → Automatischer Ordnerimport“ wieder starten.").font(.caption).foregroundStyle(.secondary)
+                            Text("Damit wird auch die Ordnerüberwachung angehalten. Du kannst sie unter „Einstellungen → Ordner“ wieder starten.")
+                                .font(SetupDesign.caption).foregroundStyle(SetupDesign.secondary)
                         }.padding(.top, 8)
                     }
-                }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                }.padding(.top, 12)
             }
+        }
+        .foregroundStyle(SetupDesign.text)
+        .confirmationDialog("Vorherigen Programmsatz aktivieren?", isPresented: $confirmRollback) {
+            Button("Vorversion aktivieren", action: model.rollbackSoftware)
+            Button("Abbrechen", role: .cancel) { }
+        }
+    }
+
+    private func settingsDestination(_ title: String, detail: String, symbol: String, section: MCPSetupSection) -> some View {
+        Button { model.navigate(section) } label: {
+            HStack(spacing: 13) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18))
+                    .foregroundStyle(SetupDesign.accent)
+                    .frame(width: 30)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(title).font(.system(size: 14, weight: .medium))
+                    Text(detail).font(SetupDesign.caption).foregroundStyle(SetupDesign.secondary)
+                }
+                Spacer(minLength: 10)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(SetupDesign.secondary)
+                    .accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .setupPanel()
+    }
+
+    private var software: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Vauldy auf diesem Mac").font(.system(size: 14, weight: .semibold))
+            Text(softwareSummary).font(SetupDesign.body).foregroundStyle(SetupDesign.secondary)
+            if model.software?.state == .notInstalled {
+                Button("Installation starten") { model.showingInstallation = true }
+                    .buttonStyle(SetupPrimaryButtonStyle()).disabled(model.busy)
+            } else if model.software?.state == .updateAvailable {
+                Button("Software aktualisieren", action: model.updateSoftware)
+                    .buttonStyle(SetupPrimaryButtonStyle()).disabled(model.busy)
+            }
+
+            DisclosureGroup("Version und technische Angaben") {
+                VStack(alignment: .leading, spacing: 12) {
+                    LabeledContent("Diese App", value: MCPBuild.version)
+                    LabeledContent("Installierter Dienst", value: model.software?.installedVersion ?? "Noch nicht verifiziert")
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("Kennung dieser App: \(MCPBuildIdentity.running ?? "Unbekannt")")
+                        Text("Mitgelieferter Dienst: \(model.software?.availableBuildID ?? "Noch nicht geprüft")")
+                        Text("Installierter Dienst: \(model.software?.installedBuildID ?? "Unbekannt / älteres Paket")")
+                    }.font(SetupDesign.caption).textSelection(.enabled)
+                    LabeledContent("Dokumentspeicher", value: model.localStore.storageKind == "sqlite" ? "Lokale Datenbank" : "Lokale Dokumentdatei")
+                    Button("Erneut prüfen") { model.software = nil; Task { await model.refreshManagement(checkBindings: true) } }
+                        .disabled(model.busy)
+                    if model.software?.canRollback == true {
+                        Button("Vorversion wiederherstellen") { confirmRollback = true }.disabled(model.busy)
+                    }
+                    Text("Bereits laufende Dienste verwenden ihre bisherige Version bis zum nächsten Start durch den Chatbot. Freigaben und pausierte Zugriffe bleiben erhalten.")
+                        .font(SetupDesign.caption).foregroundStyle(SetupDesign.secondary)
+                }.padding(.top, 12)
+            }.font(SetupDesign.caption)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .setupPanel()
+    }
+
+    private var softwareSummary: String {
+        switch model.software?.state {
+        case .current: "Die installierten Programme entsprechen dieser App."
+        case .notInstalled: "Einmal einrichten, anschließend deine Dokumente verwenden."
+        case .updateAvailable: "Eine Aktualisierung aus dieser App ist verfügbar. Deine Dokumente und Freigaben bleiben erhalten."
+        case nil: "Der installierte Softwarestand wird geprüft."
         }
     }
 }
@@ -329,7 +474,7 @@ struct SetupDiagnosisView: View {
                 if model.probing.contains(profileID) { ProgressView("Lokaler MCP-Protokolltest läuft …") }
                 if let result = model.probeResults[profileID] {
                     Label(result.summary, systemImage: result.compatible ? "checkmark.circle" : "exclamationmark.triangle")
-                        .foregroundStyle(result.compatible ? .green : .orange)
+                        .foregroundStyle(result.compatible ? SetupDesign.accent : SetupDesign.warning)
                     LabeledContent("Server", value: result.serverVersion)
                     LabeledContent("Geprüfter Build", value: result.serverBuildID ?? "Unbekannt / älterer Server")
                     Text("Werkzeuge (\(result.discoveredTools.count)): " + result.discoveredTools.joined(separator: ", ")).font(.caption).textSelection(.enabled)
@@ -338,7 +483,7 @@ struct SetupDiagnosisView: View {
                 }
                 if let error = model.probeErrors[profileID] { SetupNotice(text: error, warning: true) }
                 Text("Der Test startet einen eigenen lokalen Prüfprozess und liest keine Dokumentinhalte. Er bestätigt keine Verbindung oder Cloud-Anfrage deines Chatbots.").foregroundStyle(.secondary)
-                HStack {
+                VStack(alignment: .leading, spacing: 10) {
                     Button("Erneut testen") { model.checkConnection(profile, present: false) }.disabled(model.probing.contains(profileID))
                     if model.client(for: profile) != nil && model.bindings[profileID] != .registered {
                         Button("Im Chatbot eintragen") { model.reconnect(profile) }.disabled(!profile.enabled)
@@ -350,6 +495,8 @@ struct SetupDiagnosisView: View {
             }
             }
             HStack { Spacer(); Button("Schließen") { dismiss() }.keyboardShortcut(.defaultAction) }
-        }.padding(28).frame(width: 680, height: 640)
+        }.padding(28)
+            .frame(minWidth: 520, idealWidth: 680, minHeight: 480, idealHeight: 640)
+            .background(SetupDesign.paper)
     }
 }

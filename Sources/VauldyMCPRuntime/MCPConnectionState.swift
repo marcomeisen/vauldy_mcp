@@ -19,7 +19,10 @@ public struct MCPConnectionState: Sendable {
     }
     public var running: Bool { !matchingServers.isEmpty }
     public var restartRequired: Bool { matchingServers.contains { $0.version != MCPBuild.version || (expectedBuildID != nil && $0.buildID != expectedBuildID) } }
-    public var requestObserved: Bool { matchingServers.contains { $0.lastRequestAt != nil } }
+    /// Receipt by a matching local process only. This is not a successful tool
+    /// result, a remote-client identity, or proof that an answer reached a chat.
+    public var localRequestObservedAt: Date? { matchingServers.compactMap(\.lastRequestAt).max() }
+    public var requestObserved: Bool { localRequestObservedAt != nil }
     public var headline: String {
         if !profile.enabled { return "Dokumentzugriff pausiert" }
         if restartRequired { return "Neustart im Chatbot erforderlich" }

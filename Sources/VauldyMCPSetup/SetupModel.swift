@@ -40,6 +40,12 @@ final class SetupModel: ObservableObject {
     var connectAfterInstallation = false
     @Published var showingSetup = false
     @Published var setupStep = 0
+    @Published var simplePairingCode = ""
+    @Published var simplePairingID: String?
+    var selectDocumentsOnSetupAppear = false
+    var uiFlowPreferences: SetupFlowPreferences
+    var exampleAfterInstallation = false
+    var setupImportedDocumentIDs: Set<UUID> = []
     @Published var resumeCandidate: MCPAccessProfile?
     @Published var removalCandidate: MCPAccessProfile?
     @Published var diagnosisProfile: MCPAccessProfile?
@@ -113,6 +119,7 @@ final class SetupModel: ObservableObject {
             installation = MCPInstallation(root: root)
             registration = MCPClientRegistration(home: root.appendingPathComponent("test-client-home"))
         } else { installation = MCPInstallation(); registration = MCPClientRegistration() }
+        uiFlowPreferences = SetupFlowPreferences(root: installation.root)
         localSnapshotURL = localStore.snapshotURL
         refreshConnections()
         if FileManager.default.isExecutableFile(atPath: installation.binaryURL.path) {
@@ -302,10 +309,17 @@ final class SetupModel: ObservableObject {
             var report = SetupImportReport(isRetry: isRetry)
             do {
                 let batch: LocalFolderImportBatch?
-                if let folderRecursive { batch = try await service.folderImportBatch(urls, recursive: folderRecursive) }
+                let folders = folderRecursive == nil ? [] : urls.filter {
+                    (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                }
+                let directFiles = urls.filter { !folders.contains($0) }
+                if let folderRecursive, !folders.isEmpty { batch = try await service.folderImportBatch(folders, recursive: folderRecursive) }
                 else { batch = nil }
                 defer { batch?.close() }
-                let files = batch?.files ?? urls
+                // A single picker may contain files and folders. The selection
+                // keeps their original storage semantics and removes overlap.
+                let selection = SetupImportSelection(directFiles: directFiles, folderFiles: batch?.files ?? [])
+                let files = selection.files
                 let total = isRetry ? retryIDs.count : files.count
                 report.items += (batch?.unsupportedFiles ?? []).map {
                     .init(name: $0.lastPathComponent, result: .skipped, detail: "Dateityp wird nicht unterstützt.")
@@ -332,7 +346,7 @@ final class SetupModel: ObservableObject {
                         let outcome: LocalImportOutcome
                         if isRetry { outcome = try await service.retry(documentID: retryIDs[index], fresh: true, progress: updates) }
                         else {
-                            outcome = try await service.importFile(files[index], storage: batch == nil ? .managedCopy : .referenced,
+                            outcome = try await service.importFile(files[index], storage: selection.storage(for: files[index]),
                                                                    onStored: { [weak self] ids in
                             await self?.updateStoredImport(ids)
                         }, progress: updates)
@@ -365,6 +379,7 @@ final class SetupModel: ObservableObject {
             catch { showError((error as? LocalStoreCapacityError)?.errorDescription ?? (error as? LocalImportError)?.errorDescription ?? "Der Bestand konnte nicht neu geladen werden.") }
             if isRetry { ocrSelected.subtract(report.items.compactMap(\.documentID)) }
             report.addedDocumentIDs = addedDuringImport
+            if showingSetup && !isRetry { setupImportedDocumentIDs.formUnion(addedDuringImport) }
             importReport = report
             retryingOCR = false
             importTotal = nil; importing = false; importTask = nil; importCancelling = false

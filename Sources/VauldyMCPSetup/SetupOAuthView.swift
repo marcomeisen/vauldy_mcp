@@ -3,11 +3,12 @@ import VauldyOAuth
 
 struct SetupOAuthView: View {
     @ObservedObject var model: SetupModel
+    var includesChatGPT = true
     @State private var enteredConfirmations: [UUID: String] = [:]
     @State private var revokeCandidate: OAuthConnection?
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            SetupRelayView(model: model)
+            if includesChatGPT { SetupRelayView(model: model) }
             Text("Standard-OAuth für selbst betriebene Anschlüsse und Claude.").foregroundStyle(.secondary)
             if let configuration = model.oauthConfiguration {
                 LabeledContent("Verbindungsadresse", value: configuration.resource).textSelection(.enabled)

@@ -8,7 +8,6 @@ struct SetupRelayView: View {
     @ObservedObject var model: SetupModel
     @State private var confirmDisconnect = false
     @State private var confirmCancel = false
-    @State private var pairingCode = ""
     var body: some View {
         GroupBox("ChatGPT · mit deinem Konto anmelden") {
             VStack(alignment: .leading, spacing: 12) {
@@ -34,10 +33,10 @@ struct SetupRelayView: View {
                     }
                 } else if model.relayState.pairID != nil {
                     Text("Anmeldung im Browser abschließen. Der Mac wartet auf deine Bestätigung.")
-                    if pairingCode.isEmpty {
+                    if model.simplePairingCode.isEmpty || model.simplePairingID != model.relayState.pairID {
                         Text("Der Bestätigungscode ist nicht mehr verfügbar. Brich diese Anmeldung ab und starte sie erneut.").foregroundStyle(.orange)
                     } else {
-                        Text("Gib im Browser diesen Code ein: \(pairingCode.prefix(6)) \(pairingCode.suffix(6))")
+                        Text("Gib im Browser diesen Code ein: \(model.simplePairingCode.prefix(6)) \(model.simplePairingCode.suffix(6))")
                             .font(.title3.monospacedDigit()).textSelection(.enabled)
                     }
                     if !model.relayRunning { Button("Anmeldung fortsetzen") { model.resumeRelay() } }
@@ -77,8 +76,8 @@ struct SetupRelayView: View {
         }
         .confirmationDialog("Dokumentzugriff für ChatGPT bestätigen?", isPresented: Binding(get: { model.relayApproval != nil }, set: { if !$0 { model.relayApproval = nil } }), titleVisibility: .visible) {
             if let p = model.relayApproval { Button("Auswahl bestätigen und anmelden") {
-                pairingCode = String(format: "%06d%06d", Int.random(in: 0...999_999), Int.random(in: 0...999_999))
-                model.beginRelay(profile: p, pairingCodeHash: SHA256.hash(data: Data(pairingCode.utf8)).map { String(format: "%02x", $0) }.joined())
+                model.simplePairingCode = String(format: "%06d%06d", Int.random(in: 0...999_999), Int.random(in: 0...999_999))
+                model.beginRelay(profile: p, pairingCodeHash: SHA256.hash(data: Data(model.simplePairingCode.utf8)).map { String(format: "%02x", $0) }.joined())
                 model.relayApproval = nil
             } }
             Button("Abbrechen", role: .cancel) { model.relayApproval = nil }
@@ -107,6 +106,9 @@ extension SetupModel {
             let r = try await relayControl.request(.init(.status))
             relayState = r.state; relayRunning = r.state.running
             relayError = r.error ?? ""
+            if r.state.paired || r.state.pairID != simplePairingID {
+                simplePairingCode = ""; simplePairingID = nil
+            }
         } catch { relayError = error.localizedDescription }
     }
     func authorizeRelay() {
@@ -136,6 +138,8 @@ extension SetupModel {
                 request.pairingCodeHash = pairingCodeHash
                 let r = try await relayControl.request(request)
                 relayState = r.state; relayRunning = r.state.running
+                if r.error == nil, r.authorizationURL != nil { simplePairingID = r.state.pairID }
+                else { simplePairingCode = ""; simplePairingID = nil }
                 if let error = r.error { relayError = error }
                 if let url = r.authorizationURL, !NSWorkspace.shared.open(url) { relayError = "Die Anmeldung konnte nicht geöffnet werden." }
             } catch { relayError = error.localizedDescription }
@@ -160,6 +164,7 @@ extension SetupModel {
             do {
                 let r = try await relayControl.request(.init(.disconnect)); relayState = r.state; relayRunning = r.state.running
                 relayError = r.error ?? ""
+                if r.error == nil { simplePairingCode = ""; simplePairingID = nil }
             } catch { relayError = error.localizedDescription }
         }
     }

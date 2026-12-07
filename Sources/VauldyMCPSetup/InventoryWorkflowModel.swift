@@ -339,7 +339,9 @@ extension SetupModel {
                     }
                 workflow.onlyUnshared = newDocuments
                 workflow.step = sources ? 0 : 1
+                activeConnectionID = target.connectionID
                 inventoryWorkflow = workflow
+                if showingSetup { setupStep = 1 }
                 if !sources { workflow.reportOnly() }
             } catch { showError(error.localizedDescription) }
         }

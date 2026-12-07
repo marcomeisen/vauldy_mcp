@@ -1,5 +1,43 @@
 # Vauldy Local-First · Entwicklungsstand
 
+## Vereinfachter Begleiter und Einrichtung · 07.12.2026 · 0.15.0
+
+- Umsetzung auf `feature/vereinfachter-ux-flow` aus `3328872292de6ea82f46e5feb5f12ede41254cae`.
+  Die Referenzperson steht für einfache Bedienung; vorhandene Tastatur-, Fokus-, Kontrast-
+  und VoiceOver-Unterstützung bleibt erhalten. Der native Begleiter bleibt bei Übersicht
+  und Dokumenten; Verbindungen, Freigaben, Ordner und Diagnose sind über Einstellungen erreichbar.
+- Ein zusammenhängender Ablauf führt durch Dokumente, genaue Freigabe und ChatGPT-Anmeldung.
+  Datei- und einmaliger Ordnerimport teilen sich einen Auswahldialog. Einzeldateien bleiben
+  verwaltete Kopien, Ordnerdateien schreibgeschützte Originalverweise. Überwachung bleibt
+  eine eigene bewusste Aktion. Ausdrücklich importierte geeignete Dokumente werden als
+  Auswahl vorgeschlagen; dadurch entsteht keine Freigabe. Qualitätsprüfung, genaue IDs,
+  Originalnachweis, Profilrevision und Cloud-Zustimmung bleiben verbindlich.
+- Der erste Nutzen ist eine konkrete Frage im vorhandenen Chatbot. Die App besitzt keinen
+  eigenen Chat. Verbindungseinstellung, laufender Dienst und lokale Diagnose werden nicht
+  als erfolgreiche Antwort im Zielchat bezeichnet. Die MCP-Anleitung fordert verständliche
+  Antworten mit belegten Titeln und physischen Seiten, ohne erfundene Original-Links.
+- Tagesnutzung: neue Dokumente hinzufügen, wiederfinden, Original öffnen und bestehende
+  Freigabe bearbeiten. Technische Kennungen und optionale Analysedetails sind eingeklappt.
+  Neue Importe erzeugen weder weitere Profile noch automatische Freigabeerweiterungen.
+- Wiederaufnahme verwendet die gespeicherte Profil-ID. Ein neuer nativer UI-Eintrag merkt
+  die ausdrücklich gewählte ChatGPT-Verbindungsart unabhängig vom frei wählbaren Namen;
+  er ist keine Autorisierung. Ein abgelaufener Anmeldeversuch wird nur bei unveränderter,
+  noch nicht abgeschlossener Pairing-ID atomar verworfen. Ein inzwischen erfolgreicher
+  Login und andere Versuche bleiben erhalten. Bestätigungscodes bleiben im Arbeitsspeicher
+  an den jeweiligen Versuch gebunden.
+- Neue Tests decken Zustandsableitung, Pause, Diagnosegrenzen, isolierte Importe ohne
+  Freigabeänderung, native UI-Zuordnung und konkurrierende Anmeldeabschlüsse ab.
+  Lokaler `git diff --check` ist ohne Befund. Der Arbeitsrechner ist Linux ohne Swift/Xcode;
+  native Ausführung wird über den branchgebundenen macOS-Workflow geprüft.
+- Der Workflow baut und testet den Stand mit synthetischen Daten, paketiert in einem
+  eigenen Ausgabeordner ad hoc und prüft das paketierte stdio sowie den unverändernden
+  nativen App-Start. Paketversion 0.15.0 ist vorgesehen; Build-ID und Prüfergebnis werden
+  erst nach tatsächlichem Lauf als Nachweis ergänzt. Keine produktive Installation,
+  Relay-Veröffentlichung oder Änderung bestehender Dokumente/Freigaben.
+- Offen bis zur Abnahme: native Sichtprüfung aller Screens auf dem Mac und reale erste
+  Frage über einen gesonderten synthetischen Zielchat. Ein CI-Build ersetzt diese Nachweise
+  nicht; das Testpaket ist keine notarisiert freigegebene Kundenversion.
+
 ## Dokumentfreigabe, Claude und Ordnerzugriff · 21.11.2026
 
 - Die neue Bestätigung bindet Originalnachweise an die Versionen der neu gewählten Dokumente. Lokale Verbindungen und Relay prüfen die Auswahl beim Speichern. Bestehende Profilrevisionen und ausdrückliche Zustimmung bleiben Teil der Prüfung.

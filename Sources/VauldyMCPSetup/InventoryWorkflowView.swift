@@ -5,6 +5,10 @@ import VauldyMCPRuntime
 
 struct InventoryWorkflowView: View {
     @ObservedObject var model: InventoryWorkflowModel
+    var embedded = false
+    var onContinue: (() -> Void)?
+    var onClose: (() -> Void)?
+    var onKeepLocal: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var inspection: Inspection?
     @State private var confirmClose = false
@@ -17,13 +21,16 @@ struct InventoryWorkflowView: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(model.step == 0 ? "Originalzugriff wiederherstellen" : "Dokumente freigeben").font(.title2.bold())
-                    Text("Chatbot · \(model.profile.connectionName)").foregroundStyle(.secondary)
+                    Text(heading).font(.title2.weight(.semibold))
+                    if !model.completed {
+                        Text(model.step == 2 ? "Prüfe deine Auswahl und bestätige den Zugriff." : "Du bestimmst, welche Unterlagen \(model.profile.connectionName) nutzen darf.")
+                            .foregroundStyle(SetupDesign.secondary)
+                    }
                 }
                 Spacer()
-                Button(model.completed ? "Fertig" : "Schließen") {
-                    if !model.completed && model.selectionChanged { confirmClose = true } else { dismiss() }
-                }.disabled(model.busy)
+                if !model.completed {
+                    Button(embedded ? "Zurück" : "Schließen", action: requestClose).disabled(model.busy)
+                }
             }
             Divider()
             if checkingDocuments {
@@ -61,13 +68,26 @@ struct InventoryWorkflowView: View {
                         Button("Prüfung abbrechen") { model.task?.cancel() }
                     }
                 }
+            } else if model.completed {
+                HStack {
+                    Spacer()
+                    Button(embedded ? "Weiter" : "Fertig", action: continueAfterCompletion)
+                        .buttonStyle(SetupPrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("grant-continue")
+                }
             } else if model.step == 1, model.report != nil, !model.completed {
                 selectionFooter
             } else if model.step == 2, !model.completed {
                 approvalFooter
             }
         }
-        .padding(24).frame(minWidth: 700, idealWidth: 820, minHeight: 520, idealHeight: 600)
+        .padding(embedded ? 0 : 24)
+        .frame(minWidth: embedded ? 0 : 700, idealWidth: embedded ? nil : 820,
+               minHeight: embedded ? 0 : 520, idealHeight: embedded ? nil : 600)
+        .foregroundStyle(SetupDesign.text)
+        .tint(SetupDesign.accent)
+        .background(SetupDesign.paper)
         .task { await model.loadSources() }
         .sheet(item: $inspection) { item in
             SetupQualityReviewView(store: model.store, executable: model.localExecutable, documentID: item.id,
@@ -85,7 +105,7 @@ struct InventoryWorkflowView: View {
         .quickLookPreview($model.previewURL)
         .onChange(of: model.previewURL) { _, url in if url == nil { model.previewAccess?.close(); model.previewAccess = nil } }
         .confirmationDialog("Ungespeicherte Auswahl verwerfen?", isPresented: $confirmClose, titleVisibility: .visible) {
-            Button("Auswahl verwerfen", role: .destructive) { dismiss() }
+            Button("Auswahl verwerfen", role: .destructive, action: closeWorkflow)
             Button("Weiter bearbeiten", role: .cancel) { }
         }
         .confirmationDialog("Dokumente mit Prüfhinweisen auswählen?", isPresented: $confirmBulkReview, titleVisibility: .visible) {
@@ -96,11 +116,32 @@ struct InventoryWorkflowView: View {
         }
     }
 
+    private var heading: String {
+        if model.completed { return "Freigabe gespeichert" }
+        if model.step == 0 { return "Originalzugriff wiederherstellen" }
+        if model.step == 2 { return "Freigabe bestätigen" }
+        return "Was darf \(model.profile.connectionName) lesen?"
+    }
+
+    private func requestClose() {
+        if !model.completed && model.selectionChanged { confirmClose = true }
+        else { closeWorkflow() }
+    }
+
+    private func closeWorkflow() {
+        if let onClose { onClose() } else { dismiss() }
+    }
+
+    private func continueAfterCompletion() {
+        guard model.completed, !model.busy else { return }
+        if let onContinue { onContinue() } else { dismiss() }
+    }
+
     private var checking: some View {
         VStack(alignment: .leading, spacing: 18) {
             Label("Wir bereiten deine Auswahl vor", systemImage: "doc.text.magnifyingglass")
                 .font(.title3.bold())
-            Text("Vauldy lädt die Dokumentauswahl. Die Originale neu ausgewählter Dokumente werden vor dem Speichern geprüft.")
+            Text("Vauldy bereitet die Dokumentauswahl vor. Bevor du sie freigibst, wird auch der Zugriff auf die ausgewählten Originale geprüft.")
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
@@ -143,13 +184,17 @@ struct InventoryWorkflowView: View {
 
     private var selectionFooter: some View {
         HStack(spacing: 12) {
-            Text("\(SetupText.documents(model.selected.count)) ausgewählt · \(model.addedCount) neu · \(model.removedCount) entfernt")
+            Text("\(SetupText.documents(model.selected.count)) ausgewählt")
                 .font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 8)
+            if let onKeepLocal, model.isNewConnection {
+                Button("Nur lokal behalten", action: onKeepLocal)
+                    .accessibilityIdentifier("grant-keep-local")
+            }
             Button("Auswahl überprüfen") {
                 model.step = 2; model.acknowledged = false; model.acknowledgedReview = false
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(SetupPrimaryButtonStyle())
             .keyboardShortcut(.defaultAction)
             .disabled(model.isNewConnection ? model.selected.isEmpty : (!model.selectionChanged && !model.updatesChatGPT))
             .accessibilityIdentifier("grant-review-selection")
@@ -161,7 +206,7 @@ struct InventoryWorkflowView: View {
             Button("Auswahl bearbeiten") { model.step = 1 }
             Spacer(minLength: 8)
             Button(model.selected.isEmpty ? "Alle Freigaben entfernen" : "\(SetupText.documents(model.selected.count)) freigeben", action: model.prepareApproval)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(SetupPrimaryButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(!model.acknowledged || (model.reviewCount > 0 && !model.acknowledgedReview))
                 .accessibilityIdentifier("grant-confirm-selection")
@@ -194,9 +239,12 @@ struct InventoryWorkflowView: View {
 
     private func selection(_ report: MCPInventoryQualityReport) -> some View {
         VStack(alignment: .leading, spacing: 11) {
-            Text("Welche Dokumente darf \(model.profile.connectionName) lesen?").font(.headline)
-            Text("\(report.rows.count) im Bestand · \(model.profile.allowedDocumentIDs.intersection(Set(report.rows.map(\.id))).count) bereits freigegeben · \(model.newSelectableCount) neu auswählbar · \(model.unavailableNewCount) derzeit nicht auswählbar")
-                .font(.callout).foregroundStyle(.secondary)
+            Text("Andere Dokumente und spätere Importe werden nicht automatisch freigegeben.")
+                .font(.callout).foregroundStyle(SetupDesign.secondary)
+            DisclosureGroup("Bestand und Prüfstatus") {
+                Text("\(report.rows.count) im Bestand · \(model.profile.allowedDocumentIDs.intersection(Set(report.rows.map(\.id))).count) bereits freigegeben · \(model.newSelectableCount) neu auswählbar · \(model.unavailableNewCount) derzeit nicht auswählbar")
+                    .font(.callout).foregroundStyle(SetupDesign.secondary)
+            }
             if !model.isNewConnection {
                 Toggle("Nur noch nicht freigegebene Dokumente", isOn: $model.onlyUnshared)
             }
@@ -229,8 +277,8 @@ struct InventoryWorkflowView: View {
                     HStack(alignment: .top, spacing: 10) {
                         Toggle(isOn: Binding(get: { model.selected.contains(row.id) }, set: { model.setSelected($0, id: row.id) })) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title).lineLimit(1)
-                                Text(rowStatus(row)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(row.title).lineLimit(2)
+                                Text(rowStatus(row)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .accessibilityLabel("\(row.title) für \(model.profile.connectionName) auswählen")
@@ -276,7 +324,7 @@ struct InventoryWorkflowView: View {
 
     private var consent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Freigabe für \(model.profile.connectionName) bestätigen").font(.headline)
+            Text("Für \(model.profile.connectionName)").font(.headline)
             Text("Danach: \(SetupText.documents(model.selected.count)) freigegeben · \(model.addedCount) neu · \(model.removedCount) entfernt")
                 .font(.callout)
             if let report = model.report {
@@ -310,12 +358,12 @@ struct InventoryWorkflowView: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Divider()
-            Text("Angeforderte Inhalte werden auf diesem Mac zum Schutz persönlicher Daten aufbereitet und an diesen Chatbot und gegebenenfalls seinen Cloud-Anbieter übertragen. Die Originaldateien bleiben auf deinem Mac.")
+            Text("\(model.profile.connectionName) kann aufbereiteten Text, Zusammenfassungen und Analyseangaben aus diesen Dokumenten abrufen. Angeforderte Inhalte werden an den Chatbot und gegebenenfalls seinen Cloud-Anbieter übertragen. Originale bleiben auf deinem Mac. Persönliche Angaben können enthalten sein.")
                 .font(.callout)
             if !model.profile.enabled && !model.isNewConnection { SetupNotice(text: "Der Dokumentzugriff ist pausiert. Die neue Auswahl wird für später gespeichert.", warning: true) }
             if model.selected.isEmpty { SetupNotice(text: "Du entfernst alle Dokumente aus der Freigabe. Dadurch wird der Dokumentzugriff pausiert.", warning: true) }
             if model.reviewCount > 0 {
-                Toggle("Ich erlaube die Nutzung der ausgewählten Dokumente mit Hinweisen zu Text, Original oder optionalen Basisangaben (\(model.reviewCount)) unter den angegebenen Einschränkungen.", isOn: $model.acknowledgedReview)
+                Toggle("Ich habe die Hinweise zu Text, Original oder Basisangaben bei \(model.reviewCount) Dokumenten geprüft und erlaube die Nutzung unter diesen Einschränkungen.", isOn: $model.acknowledgedReview)
             }
             Toggle("Ich erlaube diesem Chatbot den Zugriff auf die angezeigte Dokumentauswahl.", isOn: $model.acknowledged)
         }.disabled(model.busy)
@@ -323,10 +371,11 @@ struct InventoryWorkflowView: View {
 
     private var completion: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Freigabe gespeichert", systemImage: "checkmark.circle.fill").font(.title3)
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 36)).foregroundStyle(SetupDesign.accent)
             Text("\(SetupText.documents(model.selected.count)) für \(model.profile.connectionName) ausgewählt.")
             if model.isNewConnection {
-                Text("Schließe dieses Fenster, um die Einrichtung der Verbindung fortzusetzen.")
+                Text("Als Nächstes verbindest du deinen Chatbot. Die gespeicherte Auswahl allein stellt noch keine Verbindung her.")
+                    .foregroundStyle(SetupDesign.secondary)
             } else if model.selected.isEmpty {
                 Text("Für diese Verbindung sind keine Dokumente mehr freigegeben. Um den Zugriff später fortzusetzen, wähle zuerst unter „Freigabe bearbeiten“ wieder Dokumente aus.")
             } else {

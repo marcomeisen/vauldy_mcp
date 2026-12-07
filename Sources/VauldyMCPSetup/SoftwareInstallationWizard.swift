@@ -12,14 +12,11 @@ struct SoftwareInstallationWizard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Vauldy auf diesem Mac installieren")
+            Text("Vauldy auf deinem Mac")
                 .font(.title.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 18) {
-                step("Prüfen", number: 1)
-                step("Installieren", number: 2)
-                step("Fertig", number: 3)
-            }
+            Text("Einmal installieren. Danach wählst du deine Dokumente aus.")
+                .foregroundStyle(SetupDesign.secondary)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -27,18 +24,19 @@ struct SoftwareInstallationWizard: View {
                     case .review:
                         details
                     case .installing:
-                        ProgressView("Vauldy prüft das Paket und startet den lokalen Server zur Kontrolle.")
+                        ProgressView("Vauldy wird installiert und auf diesem Mac geprüft …")
                     case .failed(let error):
                         SetupNotice(text: error, warning: true)
                         details
                     case .complete(let version):
                         Label("Vauldy \(version) ist installiert", systemImage: "checkmark.circle.fill")
                             .font(.title2.weight(.semibold))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(SetupDesign.accent)
                             .accessibilityIdentifier("software-installation-complete")
-                        Text("Der lokale Server hat den Starttest bestanden.")
-                        Text("Weiter mit „Chatbot verbinden“: Der nächste Assistent führt dich durch Chatbot-Auswahl, Dokumentimport und Freigabe. Du entscheidest, welche Dokumente der Chatbot lesen darf.")
-                            .foregroundStyle(.secondary)
+                        Text("Jetzt kannst du deine Unterlagen hinzufügen. Anschließend wählst du, was ChatGPT lesen darf, und verbindest deinen Chatbot.")
+                            .foregroundStyle(SetupDesign.secondary)
+                        Text("Die Installation allein gibt keine Dokumente frei und verbindet noch keinen Chatbot.")
+                            .font(.callout).foregroundStyle(SetupDesign.secondary)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
             }
@@ -51,14 +49,16 @@ struct SoftwareInstallationWizard: View {
                     Button("Später einrichten") { model.finishInstallation(connectChatbot: false) }
                         .accessibilityIdentifier("software-installation-later")
                     Spacer()
-                    Button("Chatbot verbinden") { model.finishInstallation(connectChatbot: true) }
-                        .buttonStyle(.borderedProminent)
+                    Button("Dokumente auswählen") { model.finishInstallation(connectChatbot: true) }
+                        .buttonStyle(SetupPrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
                         .accessibilityIdentifier("software-installation-connect")
                 case .review, .failed:
                     Button("Abbrechen") { dismiss() }
                     Spacer()
                     Button(isRetry ? "Erneut versuchen" : "Installieren", action: install)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(SetupPrimaryButtonStyle())
+                        .keyboardShortcut(.defaultAction)
                         .disabled(model.busy)
                         .accessibilityIdentifier("software-installation-confirm")
                 }
@@ -66,22 +66,31 @@ struct SoftwareInstallationWizard: View {
         }
         .padding(28)
         .frame(width: 620, height: 450)
+        .foregroundStyle(SetupDesign.text)
+        .background(SetupDesign.paper)
+        .tint(SetupDesign.accent)
         .interactiveDismissDisabled(currentStep == 2)
     }
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LabeledContent("Version", value: MCPBuild.version)
-            LabeledContent("Installationsort") {
-                Text(model.installation.root.path.replacingOccurrences(
-                    of: FileManager.default.homeDirectoryForCurrentUser.path + "/", with: "~/",
-                    options: .anchored))
-                    .font(.callout)
-                    .multilineTextAlignment(.trailing)
-                    .textSelection(.enabled)
+            Label("Dokumente und Texterkennung bleiben auf deinem Mac.", systemImage: "internaldrive")
+            Label("Du entscheidest später, was dein Chatbot lesen darf.", systemImage: "lock.shield")
+            DisclosureGroup("Installationsdetails") {
+                VStack(alignment: .leading, spacing: 10) {
+                    LabeledContent("Version", value: MCPBuild.version)
+                    LabeledContent("Installationsort") {
+                        Text(model.installation.root.path.replacingOccurrences(
+                            of: FileManager.default.homeDirectoryForCurrentUser.path + "/", with: "~/",
+                            options: .anchored))
+                            .font(.callout)
+                            .multilineTextAlignment(.trailing)
+                            .textSelection(.enabled)
+                    }
+                    Text("Die Software wird aus diesem Paket installiert und mit einem lokalen Starttest geprüft.")
+                        .font(.callout).foregroundStyle(SetupDesign.secondary)
+                }.padding(.top, 8)
             }
-            Label("Die Software wird aus diesem Paket auf deinem Mac installiert und lokal getestet.", systemImage: "internaldrive")
-            Label("Du kannst die Software ohne Konto einrichten. Dokumentfreigaben erteilst du später selbst.", systemImage: "lock.shield")
         }
     }
 
@@ -96,13 +105,6 @@ struct SoftwareInstallationWizard: View {
     private var isRetry: Bool {
         if case .failed = phase { return true }
         return false
-    }
-
-    private func step(_ title: String, number: Int) -> some View {
-        Label(title, systemImage: number < currentStep ? "checkmark.circle.fill" : "\(number).circle")
-            .foregroundStyle(number == currentStep ? Color.accentColor : .secondary)
-            .font(.callout)
-            .accessibilityAddTraits(number == currentStep ? .isSelected : [])
     }
 
     private func install() {

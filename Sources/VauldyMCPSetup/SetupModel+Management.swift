@@ -251,10 +251,11 @@ extension SetupModel {
         guard !busy else { return }
         editing = nil; selected = []; acknowledged = false; configuration = nil
         registrationMessage = ""; connectionName = ""; setupStep = 0
+        inventoryWorkflow = nil; setupImportedDocumentIDs = []
+        selectDocumentsOnSetupAppear = documents.isEmpty
         shownImportDocumentIDs = nil; documentFilter = .all; documentSearch = ""
         clientSelection = "oauth-chatgpt"
         showingSetup = true; failure = false; message = ""
-        if documents.isEmpty { openLocalStore() }
     }
 
     func setAccess(_ enabled: Bool, profile: MCPAccessProfile) {
@@ -315,9 +316,10 @@ extension SetupModel {
     }
 
     func installationWizardDismissed() {
-        guard connectAfterInstallation else { return }
+        guard connectAfterInstallation else { exampleAfterInstallation = false; return }
         connectAfterInstallation = false
         newConnection()
+        if exampleAfterInstallation { exampleAfterInstallation = false; selectDocumentsOnSetupAppear = false; useExample() }
     }
 
     private func activateBundledSoftware(rollback: Bool = false) async throws -> String {
@@ -369,7 +371,14 @@ extension SetupModel {
         }
         workflow.step = 1
         inventoryWorkflow = workflow
-        workflow.reportOnly()
+        setupStep = 1
+        workflow.run("Deine Dokumentauswahl wird vorbereitet …") { [weak self, weak workflow] in
+            guard let self, let workflow else { return }
+            try await workflow.makeReport()
+            // Only documents deliberately imported in this setup are proposed.
+            // This changes checkboxes, not the grant; exact native consent is still required.
+            workflow.selected.formUnion(self.setupImportedDocumentIDs.intersection(workflow.visibleNewEligibleIDs))
+        }
     }
 
     func finishSetup(profile: MCPAccessProfile, digest: String) async throws {
@@ -390,6 +399,11 @@ extension SetupModel {
         }.value
         await restartStatusMenu()
         activeConnectionID = profile.connectionID; editing = profile
+        if clientSelection == "oauth-chatgpt" {
+            // Routing metadata only; the saved native grant remains authoritative.
+            try? uiFlowPreferences.markChatGPTRelay(profileID: profile.connectionID)
+            relayProfileID = profile.connectionID
+        }
         if profile.connectionKind == .oauth {
             configuration = nil
             registrationMessage = "Freigabe gespeichert. Schließe jetzt die Anmeldung für diese Verbindung ab."
@@ -399,7 +413,10 @@ extension SetupModel {
                 registrationMessage = "Im Chatbot eingetragen. Stelle jetzt eine Frage zu einem freigegebenen Dokument."
             } catch { registrationMessage = "Freigabe gespeichert. Der Eintrag im Chatbot benötigt deine Hilfe unter Verbindungen." }
         } else { registrationMessage = "Freigabe gespeichert. Übertrage die Konfiguration in deinen Chatbot." }
-        setupStep = 2; software = nil
+        // The embedded grant view shows the saved selection before its explicit
+        // Continue action advances to sign-in. Do not dismiss it during commit.
+        if !showingSetup { setupStep = 2 }
+        software = nil
         await refreshManagement(checkBindings: true)
         refreshLocalChoices()
         if profile.connectionKind != .oauth { checkConnection(profile, present: false) }

@@ -7,6 +7,7 @@ public struct RelayUIState: Codable, Sendable {
     public var keychainNeedsApproval = false
     public var grantNeedsUpdate = false
     public var supportsGrantUpdate = true
+    public var supportsPendingSignInCancellation = true
     public var provisioned = false
     public var paired = false
     public var pairID: String?
@@ -15,13 +16,15 @@ public struct RelayUIState: Codable, Sendable {
     public var running = false
     public init() {}
     private enum CodingKeys: String, CodingKey {
-        case keychainNeedsApproval, grantNeedsUpdate, supportsGrantUpdate, provisioned, paired, pairID, pairingExpires, profileID, running
+        case keychainNeedsApproval, grantNeedsUpdate, supportsGrantUpdate, supportsPendingSignInCancellation
+        case provisioned, paired, pairID, pairingExpires, profileID, running
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         keychainNeedsApproval = try c.decodeIfPresent(Bool.self, forKey: .keychainNeedsApproval) ?? false
         grantNeedsUpdate = try c.decodeIfPresent(Bool.self, forKey: .grantNeedsUpdate) ?? false
         supportsGrantUpdate = try c.decodeIfPresent(Bool.self, forKey: .supportsGrantUpdate) ?? false
+        supportsPendingSignInCancellation = try c.decodeIfPresent(Bool.self, forKey: .supportsPendingSignInCancellation) ?? false
         provisioned = try c.decodeIfPresent(Bool.self, forKey: .provisioned) ?? false
         paired = try c.decodeIfPresent(Bool.self, forKey: .paired) ?? false
         pairID = try c.decodeIfPresent(String.self, forKey: .pairID)
@@ -36,7 +39,7 @@ public struct RelayUIState: Codable, Sendable {
     }
 }
 public struct RelayUIRequest: Codable, Sendable {
-    public enum Operation: String, Codable, Sendable { case status, begin, start, disconnect, rotate, authorize, updateGrant
+    public enum Operation: String, Codable, Sendable { case status, begin, start, disconnect, rotate, authorize, updateGrant, cancelPendingSignIn
         public var allowsUserInteraction: Bool { self == .authorize }
         public var timeoutSeconds: TimeInterval { self == .authorize ? 300 : self == .status ? 5 : self == .updateGrant ? 180 : 45 } }
     public var operation: Operation
@@ -49,6 +52,7 @@ public struct RelayUIRequest: Codable, Sendable {
     public var acknowledgedDisclosure: Bool?
     public var acknowledgedReview: Bool?
     public var pairingCodeHash: String?
+    public var expectedPairID: String?
     public init(_ operation: Operation, profileID: UUID? = nil, revision: UUID? = nil) {
         self.operation = operation; self.profileID = profileID; self.revision = revision
     }
@@ -161,6 +165,27 @@ public enum RelayUIManager {
             case .disconnect:
                 if let credentials, credentials.paired { try await RelayClient(credentials: credentials).disconnect() }
                 try store.clearDevice(); snapshot = credentials.map { RelayCredentials(serviceToken: $0.serviceToken) }
+            case .cancelPendingSignIn:
+                guard let pairID = request.expectedPairID, let profileID = request.profileID else {
+                    throw RelayFailure.changedSignIn
+                }
+                // The store rechecks the exact pending attempt under the same
+                // lock used by completePairing. Never call disconnect here:
+                // a browser completion must not become a revoked connection.
+                snapshot = try store.cancelPendingSignIn(expectedPairID: pairID, profileID: profileID)
+                for _ in 0..<200 {
+                    if !service.isRunning { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                guard !service.isRunning else { throw RelayFailure.unavailable }
+                // A separate native actor could have started another attempt
+                // while the old worker exited. Publish its current safe state
+                // and refuse to imply that a fresh begin is still appropriate.
+                snapshot = try store.load()
+                guard let current = snapshot, !current.paired,
+                      current.pairID == nil, current.profileID == nil else {
+                    throw RelayFailure.changedSignIn
+                }
             }
         } catch RelayFailure.ownerApprovalRequired {
             ownerApprovalNeeded = true; problem = RelayFailure.ownerApprovalRequired.errorDescription

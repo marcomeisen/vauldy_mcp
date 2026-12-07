@@ -6,12 +6,13 @@ import VauldyMCPRuntime
 import VauldyCore
 
 public enum RelayFailure: LocalizedError {
-    case unavailable, notProvisioned, signInRequired, changedGrant, credentials, ownerApprovalRequired
+    case unavailable, notProvisioned, signInRequired, changedSignIn, changedGrant, credentials, ownerApprovalRequired
     public var errorDescription: String? {
         switch self {
         case .unavailable: "Die ChatGPT-Verbindung ist derzeit nicht erreichbar. Bitte erneut versuchen."
         case .notProvisioned: "Die private ChatGPT-Verbindung wurde auf diesem Mac noch nicht eingerichtet."
         case .signInRequired: "Bitte in Vauldy erneut mit ChatGPT anmelden."
+        case .changedSignIn: "Die Anmeldung hat sich inzwischen geändert. Bitte den Verbindungsstatus erneut prüfen. Es wurde keine Verbindung entfernt."
         case .changedGrant: "Die lokale Dokumentfreigabe hat sich geändert. Bitte den Zugriff erneut bestätigen."
         case .ownerApprovalRequired: "Bitte den Schlüsselbundzugriff einmal bewusst in Vauldy bestätigen. Die Verbindung bleibt gespeichert."
         case .credentials: "Die geschützte Verbindungsablage ist nicht verfügbar."
@@ -126,6 +127,25 @@ public struct RelayCredentialStore: Sendable {
             guard let c = try load() else { return }
             if let expectedToken, c.deviceToken != expectedToken { return }
             try saveUnlocked(.init(serviceToken: c.serviceToken))
+        }
+    }
+
+    /// Cancels only the exact pending native attempt. Completion and cancellation
+    /// share this lock, so a newly paired or replaced connection is never cleared
+    /// or stopped by a stale UI action. The service credential remains provisioned.
+    func cancelPendingSignIn(expectedPairID: String, profileID: UUID) throws -> RelayCredentials {
+        try locked {
+            guard !expectedPairID.isEmpty, expectedPairID.count <= 100,
+                  let current = try load(), !current.paired,
+                  current.pairID == expectedPairID, current.profileID == profileID else {
+                throw RelayFailure.changedSignIn
+            }
+            // Stop only after matching under the credential lock. A new begin
+            // cannot commit its pending credential while this block executes.
+            try RelayService(installation: installation).requestStop()
+            let provisioned = RelayCredentials(serviceToken: current.serviceToken)
+            try saveUnlocked(provisioned)
+            return provisioned
         }
     }
 }
