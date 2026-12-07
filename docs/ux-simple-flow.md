@@ -1,7 +1,9 @@
 # Vereinfachter Vauldy-MCP-Flow
 
 Implementierungs- und Abnahmenotiz für `feature/vereinfachter-ux-flow`.
-Dieses Dokument beschreibt den Code und die noch auszuführende Abnahme; es behauptet keinen Nutzertest oder CI-Erfolg.
+Dieses Dokument beschreibt den Code und die noch auszuführende manuelle Abnahme.
+Die ausgeführten Prüfungen und ihre Grenzen stehen im [Prüfnachweis](quality/ux-flow-2026-12-07/summary.json)
+und im [Entwicklungsstand](local-first-todo.md). Die vollständige Regression ist derzeit nicht bestanden.
 
 ## Ziel und Umfang
 

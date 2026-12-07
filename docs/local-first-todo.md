@@ -27,13 +27,38 @@
   an den jeweiligen Versuch gebunden.
 - Neue Tests decken Zustandsableitung, Pause, Diagnosegrenzen, isolierte Importe ohne
   Freigabeänderung, native UI-Zuordnung und konkurrierende Anmeldeabschlüsse ab.
-  Lokaler `git diff --check` ist ohne Befund. Der Arbeitsrechner ist Linux ohne Swift/Xcode;
-  native Ausführung wird über den branchgebundenen macOS-Workflow geprüft.
-- Der Workflow baut und testet den Stand mit synthetischen Daten, paketiert in einem
-  eigenen Ausgabeordner ad hoc und prüft das paketierte stdio sowie den unverändernden
-  nativen App-Start. Paketversion 0.15.0 ist vorgesehen; Build-ID und Prüfergebnis werden
-  erst nach tatsächlichem Lauf als Nachweis ergänzt. Keine produktive Installation,
+  Alle vier neuen Suites sowie bestehende Tests für Freigaben, MCP-Zugriffsgrenzen und
+  ausdrückliche Schlüsselbundautorisierung sind im nativen Gesamtlauf bestanden.
+  Lokaler `git diff --check` ist ohne Befund.
+- [Vollständiger nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/47771857660)
+  auf macOS 15.8.2/ARM64, Xcode 26.3, Swift 6.2.4 gegen `1a39e869`:
+  alle Produkte kompiliert; 437 Tests in 67 Suites vollständig ausgeführt, insgesamt
+  **207 Issues in 11 bestehenden OCR-, Basisanalyse- und Privacy-Suites**. Der Lauf ist
+  fehlgeschlagen und bleibt ein offener Release-Gate. Issues sind einzelne gemeldete
+  Abweichungen, keine Anzahl fehlgeschlagener Tests. Keine Erwartungen oder Schwellen
+  wurden abgesenkt. Die nötigen Compilerkorrekturen beschränken sich auf unveränderte
+  `@main`-Dateien unter neuen Dateinamen und zwei gleichwertig aufgeteilte Ausdrücke.
+- Der [getrennte Baselinevergleich](https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738)
+  reproduziert **22 Issues in 9 Tests / 3 Suites** am Ausgangsstand `3328872292` auf
+  derselben Toolchain: `IdentifierPrivacyCompletionTests`, `PrivacyOutputGoldenTests`
+  und `OCRSourcePunctuationTests`. Teststellen, Häufigkeiten und die jeweiligen
+  Fehlermeldungszeilen stimmen mit dem Volltest überein. Dafür wurden ausschließlich
+  die beschriebenen Compileranpassungen angewendet; die Erwartungen blieben unverändert.
+  Dies ist kein vollständiger Vergleich der übrigen 185 Issues und kein bestandener Release-Gate.
+- [Ad-hoc Vorschaupaket](https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738/artifacts/16040757292)
+  aus frischem Release-Build `9bc26a574a` vollständig erstellt und geprüft: Version
+  **0.15.0**, ARM64, mindestens macOS 14, Build `macho.26d38e7e1cd631fbae54a081ef1a392f`.
+  Alle sechs Paketprogramme enthalten denselben Produktstand. Paketierer, reale stdio-
+  Kommunikation, isolierter nativer Startup-Smoke und Herkunftsprüfung bestanden.
+  Beim Start blieben Snapshot, Konfiguration und Original unverändert; kein angehaltener
+  Importworker wurde gestartet. Diese Prüfung ist keine visuelle Abnahme.
+- ZIP `Vauldy-UX-Preview.zip`, 22.248.823 Bytes, SHA-256
+  `ad63e9e78b29c55420e50fdc0eef48cfe21216298dc26a7ed8aa0b9e8b13fb73`.
+  Prüfsummen des heruntergeladenen Artefakts und des enthaltenen Pakets sind verifiziert.
+  Downloadartefakt bis 14.12.2026 verfügbar; Manifest und `verification.json` benennen den
+  offenen Vollregressionsstatus ausdrücklich. Keine produktive Installation,
   Relay-Veröffentlichung oder Änderung bestehender Dokumente/Freigaben.
+- Vollständige Kennungen, Ergebnisse und Grenzen: [Prüfnachweis](quality/ux-flow-2026-12-07/summary.json).
 - Offen bis zur Abnahme: native Sichtprüfung aller Screens auf dem Mac und reale erste
   Frage über einen gesonderten synthetischen Zielchat. Ein CI-Build ersetzt diese Nachweise
   nicht; das Testpaket ist keine notarisiert freigegebene Kundenversion.
