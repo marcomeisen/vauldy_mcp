@@ -31,7 +31,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
       MACOSX_DEPLOYMENT_TARGET: '14.0'
       PYTHONUNBUFFERED: '1'
-      VAULDY_CHECK_OUTPUT: ${{ runner.temp }}/vauldy-ux-${{ github.run_id }}-${{ github.run_attempt }}
+      VAULDY_CHECK_OUTPUT: /tmp/vauldy-ux-${{ github.run_id }}-${{ github.run_attempt }}
     defaults:
       run:
         shell: bash
