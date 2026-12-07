@@ -1,0 +1,336 @@
+name: Vauldy UX preview and baseline diagnosis
+
+on:
+  push:
+    branches:
+      - feature/vereinfachter-ux-flow
+    paths:
+      - '.github/workflows/macos-ux-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vauldy-ux-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview-package:
+    name: Ad-hoc UX preview - full regression is not green
+    if: github.repository == 'marcomeisen/vauldy_mcp' && github.ref == 'refs/heads/feature/vereinfachter-ux-flow'
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      PYTHONUNBUFFERED: '1'
+      VAULDY_PREVIEW_OUTPUT: /tmp/vauldy-ux-preview-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact preview commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Record the toolchain and source
+        run: |
+          set -euo pipefail
+          mkdir -p "$VAULDY_PREVIEW_OUTPUT/logs"
+          {
+            sw_vers
+            xcodebuild -version
+            swift --version
+            git rev-parse HEAD
+            shasum -a 256 Package.resolved
+          } 2>&1 | tee "$VAULDY_PREVIEW_OUTPUT/logs/toolchain.log"
+
+      - name: Build a fresh ad-hoc preview package
+        id: package
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/package.py \
+            --output "$VAULDY_PREVIEW_OUTPUT/package" \
+            --name Vauldy-UX-Preview \
+            --identity - \
+            2>&1 | tee "$VAULDY_PREVIEW_OUTPUT/logs/package.log"
+
+      - name: Check packaged stdio with synthetic documents
+        id: stdio
+        if: always() && steps.package.outcome == 'success'
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/smoke_test.py \
+            "$VAULDY_PREVIEW_OUTPUT/package/Vauldy-UX-Preview.app/Contents/Resources/vauldy-mcp" \
+            2>&1 | tee "$VAULDY_PREVIEW_OUTPUT/logs/stdio-smoke.log"
+
+      - name: Check native startup against an isolated synthetic archive
+        id: startup
+        if: always() && steps.package.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/setup_startup_smoke_test.py \
+            "$VAULDY_PREVIEW_OUTPUT/package/Vauldy-UX-Preview.app" \
+            2>&1 | tee "$VAULDY_PREVIEW_OUTPUT/logs/setup-startup.log"
+
+      - name: Verify package provenance independently of smoke outcomes
+        id: provenance
+        if: always() && steps.package.outcome == 'success'
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- Package.resolved
+          python3 - <<'PY' 2>&1 | tee "$VAULDY_PREVIEW_OUTPUT/logs/package-provenance.log"
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+
+          output = Path(os.environ['VAULDY_PREVIEW_OUTPUT']) / 'package'
+          source = output / 'Vauldy-UX-Preview.app/Contents/Resources/release.json'
+          shutil.copyfile(source, output / 'release.json')
+          manifest = json.loads(source.read_text())
+          assert manifest['sourceCommit'] == os.environ['GITHUB_SHA'], 'Package commit differs from the checked commit'
+          assert manifest['buildMode'] == 'release', 'Package must contain a fresh release build'
+          assert manifest['architectures'] == ['arm64'], 'Unexpected preview architecture'
+          assert manifest['minimumMacOS'] == '14.0', 'Unexpected deployment target'
+          assert manifest['packageLockSHA256'] == hashlib.sha256(Path('Package.resolved').read_bytes()).hexdigest()
+          print(json.dumps(manifest, indent=2, sort_keys=True))
+          PY
+
+      - name: Record limited preview verification and the failed full regression
+        if: always()
+        env:
+          VAULDY_PACKAGE_RESULT: ${{ steps.package.outcome }}
+          VAULDY_STDIO_RESULT: ${{ steps.stdio.outcome }}
+          VAULDY_STARTUP_RESULT: ${{ steps.startup.outcome }}
+          VAULDY_PROVENANCE_RESULT: ${{ steps.provenance.outcome }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          output = Path(os.environ['VAULDY_PREVIEW_OUTPUT']) / 'package'
+          output.mkdir(parents=True, exist_ok=True)
+          status = {
+              'kind': 'ad-hoc-ux-preview',
+              'sourceCommit': os.environ['GITHUB_SHA'],
+              'productionReady': False,
+              'fullRegression': {
+                  'status': 'failed',
+                  'runURL': 'https://github.com/marcomeisen/vauldy_mcp/actions/runs/47771857660',
+                  'sourceCommit': '1a39e869fe1a70d6c7f39dba7118360bbd1e9c44',
+                  'tests': 437,
+                  'suites': 67,
+                  'issues': 207,
+                  'durationSeconds': 996.331,
+              },
+              'previewChecks': {
+                  'package': os.environ['VAULDY_PACKAGE_RESULT'],
+                  'stdio': os.environ['VAULDY_STDIO_RESULT'],
+                  'nativeStartup': os.environ['VAULDY_STARTUP_RESULT'],
+                  'provenance': os.environ['VAULDY_PROVENANCE_RESULT'],
+              },
+          }
+          (output / 'verification.json').write_text(json.dumps(status, indent=2, sort_keys=True) + '\n')
+          notice = (
+              '# Vauldy UX Preview - Vollregression nicht bestanden\n\n'
+              'Dieses ad-hoc signierte ARM64-Paket ist ein Entwicklungsentwurf. '
+              'Es ist kein freigegebenes oder notarisiertes Kundenrelease.\n\n'
+              'Die vollstaendige native Regression ist fehlgeschlagen: '
+              '437 Tests, 67 Suites, 207 Issues. Der getrennte Baselinevergleich '
+              'diagnostiziert ausgewaehlte Fehler; er ersetzt keine volle Regression.\n\n'
+              'Die Ergebnisse von Paketbau, stdio-, Startup- und Herkunftspruefung '
+              'stehen in verification.json. Ein vorhandenes ZIP allein bedeutet '
+              'nicht, dass diese Pruefungen bestanden wurden.\n\n'
+              'Vollregression: https://github.com/marcomeisen/vauldy_mcp/actions/runs/47771857660\n'
+          )
+          (output / 'PREVIEW-STATUS.md').write_text(notice)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(notice)
+              summary.write('\n```json\n' + json.dumps(status['previewChecks'], indent=2) + '\n```\n')
+          PY
+
+      # Preserve failed smoke results and make the generated package reviewable.
+      # No release, installation, notarization, credential or deployment operation.
+      - name: Upload preview artifacts even when a smoke check failed
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vauldy-ux-preview-regression-not-green-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.VAULDY_PREVIEW_OUTPUT }}/package/Vauldy-UX-Preview.zip
+            ${{ env.VAULDY_PREVIEW_OUTPUT }}/package/SHA256SUMS
+            ${{ env.VAULDY_PREVIEW_OUTPUT }}/package/release.json
+            ${{ env.VAULDY_PREVIEW_OUTPUT }}/package/verification.json
+            ${{ env.VAULDY_PREVIEW_OUTPUT }}/package/PREVIEW-STATUS.md
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload all preview logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vauldy-ux-preview-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.VAULDY_PREVIEW_OUTPUT }}/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+  baseline-diagnosis:
+    name: Baseline representative failures - expectations unchanged
+    if: github.repository == 'marcomeisen/vauldy_mcp' && github.ref == 'refs/heads/feature/vereinfachter-ux-flow'
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      PYTHONUNBUFFERED: '1'
+      VAULDY_BASELINE_OUTPUT: /tmp/vauldy-ux-baseline-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact pre-UX baseline
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 3328872292de6ea82f46e5feb5f12ede41254cae
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Apply only the three bounded compiler compatibility transforms
+        id: compatibility
+        run: |
+          set -euo pipefail
+          mkdir -p "$VAULDY_BASELINE_OUTPUT/logs"
+          {
+            sw_vers
+            xcodebuild -version
+            swift --version
+            git rev-parse HEAD
+            shasum -a 256 Package.resolved
+          } 2>&1 | tee "$VAULDY_BASELINE_OUTPUT/logs/toolchain.log"
+          python3 - <<'PY' 2>&1 | tee "$VAULDY_BASELINE_OUTPUT/logs/compiler-compatibility.log"
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          def git(*args):
+              return subprocess.check_output(['git', *args], text=True)
+
+          expected = '3328872292de6ea82f46e5feb5f12ede41254cae'
+          assert git('rev-parse', 'HEAD').strip() == expected
+          assert not git('status', '--porcelain', '--untracked-files=all'), 'Baseline checkout must be clean'
+          log = Path(os.environ['VAULDY_BASELINE_OUTPUT']) / 'logs'
+          changes = []
+          allowed = set()
+          targets = [
+              'VauldyLocalCLI', 'VauldyMCPHTTP', 'VauldyMCPServer',
+              'VauldyMCPSetup', 'VauldyMCPStatus', 'VauldyRelayAgent', 'VauldyResearchMCP',
+          ]
+          expected_mains = {f'Sources/{target}/main.swift' for target in targets}
+          actual_mains = {name for name in git('ls-files', 'Sources').splitlines() if name.endswith('/main.swift')}
+          assert actual_mains == expected_mains, 'Unexpected executable entry-point scope'
+          for target in targets:
+              old = Path('Sources') / target / 'main.swift'
+              new = old.with_name('EntryPoint.swift')
+              data = old.read_bytes()
+              assert b'@main' in data and not old.is_symlink() and not new.exists()
+              old.rename(new)
+              assert new.read_bytes() == data, 'Entry-point rename must preserve every byte'
+              allowed.update((str(old), str(new)))
+              changes.append({'from': str(old), 'to': str(new), 'sha256': hashlib.sha256(data).hexdigest()})
+
+          def replace_exact(name, before, after):
+              path = Path(name)
+              data = path.read_text()
+              assert data.count(before) == 1, f'Unexpected baseline text in {name}'
+              changed = data.replace(before, after, 1)
+              path.write_text(changed)
+              allowed.add(name)
+              changes.append({'path': name, 'beforeSHA256': hashlib.sha256(data.encode()).hexdigest(),
+                              'afterSHA256': hashlib.sha256(changed.encode()).hexdigest()})
+
+          replace_exact('Sources/VauldyMCPRuntime/ReadOnlyMCPRuntime.swift', r'''
+                  let contents = [document.title, document.sourceName, document.summary] + sourceSections + metadata + metadataNames
+                      + document.entities.map { "\($0.type): \($0.value)\n\($0.sourceSnippet)" } + entityNames
+                      + document.contentFacts.map { "\($0.label): \($0.value)\n\($0.sourceSnippet)" }
+                      + document.deadlines.map { "\($0.title)\n\($0.sourceSnippet)" }
+          ''', r'''
+                  // Keep this order stable: the privacy session sees exactly the same
+                  // source material, without an overloaded array-concatenation chain.
+                  var contents: [String] = [document.title, document.sourceName, document.summary]
+                  contents.append(contentsOf: sourceSections)
+                  contents.append(contentsOf: metadata)
+                  contents.append(contentsOf: metadataNames)
+                  contents.append(contentsOf: document.entities.map { "\($0.type): \($0.value)\n\($0.sourceSnippet)" })
+                  contents.append(contentsOf: entityNames)
+                  contents.append(contentsOf: document.contentFacts.map { "\($0.label): \($0.value)\n\($0.sourceSnippet)" })
+                  contents.append(contentsOf: document.deadlines.map { "\($0.title)\n\($0.sourceSnippet)" })
+          ''')
+          replace_exact('Tests/VauldyMCPRuntimeTests/OCRFaintRasterRegions.swift', '''
+                      let smoothed = (0..<w).map { x in
+                          (contrast[max(0, x - 1)] + contrast[x] * 2 + contrast[min(w - 1, x + 1)]) / 4
+                      }
+          ''', '''
+                      let smoothed: [Double] = (0..<w).map { x -> Double in
+                          let left: Double = contrast[max(0, x - 1)]
+                          let middle: Double = contrast[x] * 2.0
+                          let right: Double = contrast[min(w - 1, x + 1)]
+                          return (left + middle + right) / 4.0
+                      }
+          ''')
+
+          # Staging is confined to this disposable baseline checkout and permits
+          # an exact rename-aware patch. Nothing is committed or pushed.
+          subprocess.run(['git', 'add', '--', *sorted(allowed)], check=True)
+          staged = set(git('diff', '--cached', '--name-only', '--no-renames').splitlines())
+          assert staged == allowed, 'Compiler compatibility scope drift'
+          assert not git('diff', '--name-only'), 'Unexpected unstaged baseline changes'
+          assert not git('ls-files', '--others', '--exclude-standard'), 'Unexpected baseline files'
+          patch = git('diff', '--cached', '--binary', '--find-renames=100%')
+          (log / 'compiler-compatibility.patch').write_text(patch)
+          (log / 'compiler-compatibility.json').write_text(json.dumps({'baseline': expected, 'changes': changes}, indent=2) + '\n')
+          print(git('diff', '--cached', '--stat', '--find-renames=100%'))
+          print('Only seven byte-identical entry-point renames and two exact expression rewrites were applied.')
+          PY
+
+      - name: Run unchanged representative baseline regression tests
+        id: baseline_tests
+        timeout-minutes: 20
+        run: |
+          set -euo pipefail
+          swift test --disable-sandbox --disable-automatic-resolution --jobs 4 --no-parallel \
+            --filter 'IdentifierPrivacyCompletionTests|PrivacyOutputGoldenTests|OCRSourcePunctuationTests' \
+            2>&1 | tee "$VAULDY_BASELINE_OUTPUT/logs/baseline-tests.log"
+
+      - name: Verify tests did not rewrite baseline sources or expectations
+        if: always() && steps.compatibility.outcome == 'success'
+        run: |
+          set -euo pipefail
+          {
+            git diff --exit-code
+            git diff --cached --exit-code -- Package.swift Package.resolved Tests/VauldyMCPRuntimeTests/Fixtures \
+              Tests/VauldyMCPRuntimeTests/IdentifierPrivacyCompletionTests.swift \
+              Tests/VauldyMCPRuntimeTests/PrivacyOutputGoldenTests.swift \
+              Tests/VauldyMCPRuntimeTests/OCRSourcePunctuationTests.swift
+          } 2>&1 | tee "$VAULDY_BASELINE_OUTPUT/logs/source-integrity.log"
+
+      - name: Upload baseline logs and exact compiler compatibility patch
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vauldy-ux-baseline-diagnosis-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.VAULDY_BASELINE_OUTPUT }}/logs/
+          if-no-files-found: warn
+          retention-days: 14
