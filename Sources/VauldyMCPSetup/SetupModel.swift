@@ -433,7 +433,7 @@ final class SetupModel: ObservableObject {
             do {
                 let loaded = try await Task.detached { try LocalVaultSnapshotSource(fileURL: url).loadDocuments() }.value
                 guard generation == loadGeneration else { return }
-                documents = loaded.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+                documents = LocalDocumentName.sorted(loaded)
                 vaultURL = url
                 editing = profile
                 selected = profile?.allowedDocumentIDs.intersection(Set(loaded.map(\.id))) ?? []

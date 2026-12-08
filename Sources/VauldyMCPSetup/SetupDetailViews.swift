@@ -180,7 +180,7 @@ struct SetupDocumentList: View {
                 .foregroundStyle(SetupDesign.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .help(document.sourceName)
-            Text(sharingLabel(document))
+            Text((model.usesFilenameInsteadOfGeneratedTitle(document) ? "Dateiname · " : "") + sharingLabel(document))
                 .font(SetupDesign.caption)
                 .foregroundStyle(SetupDesign.secondary)
         }
@@ -233,13 +233,20 @@ struct SetupDocumentList: View {
                 Text("Angezeigt wird der Dateiname. Eine automatische Überschrift ist noch nicht belegt.")
             }
             Text("Originaldatei: \(document.sourceName)").textSelection(.enabled)
-            if let title = document.generatedTitle { Text("Automatischer Titel: \(title)") }
+            if let title = LocalDocumentName(document).automaticTitle { Text("Automatischer Titel: \(title)") }
             if let title = document.manualTitle { Text("Eigene Bezeichnung: \(title)") }
             if model.isLocalVault {
                 Button("Titel neu bestimmen") { model.regenerateTitle(document) }
                     .disabled(model.busy || model.importing || [.queued, .recognizing].contains(document.localImport?.state))
                     .help("Bestimmt den automatischen Titel aus dem gespeicherten Text. Eigene Titel, Belegzeilen und Chatbot-Freigaben bleiben erhalten.")
                     .accessibilityIdentifier("document-retitle")
+                if document.manualTitle != nil {
+                    Button("Automatischen Titel verwenden") { model.regenerateTitle(document, replaceManualTitle: true) }
+                        .disabled(model.busy || model.importing || [.queued, .recognizing].contains(document.localImport?.state)
+                            || document.localImport?.originalState == .changed)
+                        .help("Ersetzt deine eigene Bezeichnung ausdrücklich durch den Titel aus den gespeicherten Belegen. Original, Fundstellen und Freigaben bleiben erhalten.")
+                        .accessibilityIdentifier("document-use-automatic-title")
+                }
             }
             if let metadata = document.localImport {
                 Text((document.pageCount.map { SetupText.pages($0) } ?? "Seitenzahl offen") + " · " + (metadata.originalReference == nil ? "Lokale Kopie" : "Originalverweis"))

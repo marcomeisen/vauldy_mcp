@@ -22,30 +22,26 @@ enum SetupDocumentFilter: String, CaseIterable {
 
 enum SetupDocumentName {
     static func usesFilename(_ document: VaultDocument) -> Bool {
-        document.manualTitle == nil && document.title == DocumentTitlePolicy.fallback
-            && !document.sourceName.isEmpty
+        LocalDocumentName(document).usesFilename
     }
 
     static func display(_ document: VaultDocument) -> String {
-        let title = document.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if usesFilename(document) {
-            return URL(fileURLWithPath: document.sourceName).deletingPathExtension().lastPathComponent
-        }
-        if title.isEmpty || ["Dokument", "Freigegebenes Dokument"].contains(title) {
-            return document.sourceName.isEmpty ? "Dokument" : document.sourceName
-        }
-        return title
+        LocalDocumentName(document).value
     }
 }
 
 extension SetupModel {
-    func regenerateTitle(_ document: VaultDocument) {
+    func regenerateTitle(_ document: VaultDocument, replaceManualTitle: Bool = false) {
         guard !busy, !importing, isLocalVault else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
-                let updated = try await LocalBaseAnalysisService(store: localStore).regenerateTitle(documentID: document.id)
+                var updated = try await LocalBaseAnalysisService(store: localStore).regenerateTitle(documentID: document.id)
+                if replaceManualTitle {
+                    guard updated.manualTitle == document.manualTitle else { throw LocalImportError.staleAttempt }
+                    updated = try await localStore.saveManualTitle(nil, expected: updated)
+                }
                 if let index = documents.firstIndex(where: { $0.id == document.id }) { documents[index] = updated }
                 failure = false
                 message = updated.manualTitle == nil ? "Titel neu bestimmt. Belegzeilen und Chatbot-Freigaben bleiben erhalten." : "Automatischer Titel neu bestimmt. Deine eigene Bezeichnung bleibt erhalten."
@@ -82,7 +78,7 @@ extension SetupModel {
     var filteredDocuments: [VaultDocument] {
         documents.filter { document in
             guard shownImportDocumentIDs?.contains(document.id) ?? true else { return false }
-            let matches = documentSearch.isEmpty || document.title.localizedCaseInsensitiveContains(documentSearch) || document.sourceName.localizedCaseInsensitiveContains(documentSearch)
+            let matches = documentSearch.isEmpty || documentDisplayName(document).localizedCaseInsensitiveContains(documentSearch) || document.sourceName.localizedCaseInsensitiveContains(documentSearch)
             guard matches else { return false }
             switch documentFilter {
             case .all: return true

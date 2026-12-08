@@ -55,12 +55,8 @@ struct SetupCompanionOverview: View {
                 .font(SetupDesign.caption)
                 .foregroundStyle(SetupDesign.secondary)
 
-            Image(systemName: "doc.on.doc")
-                .font(.system(size: 24))
-                .foregroundStyle(SetupDesign.accent)
-                .frame(width: 48, height: 48)
-                .background(SetupDesign.soft, in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
+            SetupBrandMark()
+                .frame(width: 58, height: 58)
 
             VStack(alignment: .leading, spacing: 14) {
                 Text("Deine Unterlagen.\nEinfach fragen.")
@@ -281,7 +277,7 @@ struct SetupCompanionOverview: View {
                     Text("Hinzugefügt \(document.importedAt.formatted(date: .abbreviated, time: .omitted))")
                         .font(SetupDesign.caption)
                         .foregroundStyle(SetupDesign.secondary)
-                    Text(model.documentSharingLabel(document))
+                    Text((model.usesFilenameInsteadOfGeneratedTitle(document) ? "Dateiname · " : "") + model.documentSharingLabel(document))
                         .font(SetupDesign.caption)
                         .foregroundStyle(SetupDesign.secondary)
                 }

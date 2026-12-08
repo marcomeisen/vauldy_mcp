@@ -174,7 +174,7 @@ struct SetupWizardView: View {
                     Image(systemName: "doc.text").foregroundStyle(SetupDesign.secondary)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.documentDisplayName(document)).lineLimit(2)
-                        Text(model.importLabel(document, compact: true))
+                        Text((model.usesFilenameInsteadOfGeneratedTitle(document) ? "Dateiname · " : "") + model.importLabel(document, compact: true))
                             .font(.caption).foregroundStyle(SetupDesign.secondary)
                     }
                     Spacer(minLength: 0)

@@ -127,12 +127,8 @@ struct SetupView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 20) {
             HStack(spacing: 9) {
-                Image(systemName: "square.stack.3d.up")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(SetupDesign.onAccent)
-                    .frame(width: 29, height: 29)
-                    .background(SetupDesign.accent, in: RoundedRectangle(cornerRadius: 8))
-                    .accessibilityHidden(true)
+                SetupBrandMark()
+                    .frame(width: 36, height: 36)
                 Text("Vauldy").font(.system(size: 18, weight: .semibold))
             }
             .padding(.horizontal, 18)

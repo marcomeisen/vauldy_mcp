@@ -58,7 +58,7 @@ enum OpeningPageTitle {
 
     private static func explicitSubject(_ line: Line) -> Subject? {
         let text = normalized(line.text)
-        guard let prefix = text.range(of: #"^(?:Betreff|Thema)\s*(?::\s*|\s+)"#, options: [.regularExpression, .caseInsensitive]) else {
+        guard let prefix = text.range(of: #"^(?:Betreff|Thema|Gegenstand|Leistung)\s*(?::\s*|\s+)"#, options: [.regularExpression, .caseInsensitive]) else {
             return nil
         }
         let value = String(text[prefix.upperBound...])

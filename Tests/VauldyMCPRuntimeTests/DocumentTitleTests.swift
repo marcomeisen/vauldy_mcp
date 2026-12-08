@@ -25,7 +25,7 @@ struct DocumentTitleTests {
             let card = try #require(result.documents.first)
             #expect(!card.title.contains(text))
             #expect(card.subject == nil)
-            #expect(card.title == (source.hasPrefix("Vertrag\n") ? "Vertrag – Aussteller unbekannt" : DocumentTitlePolicy.fallback))
+            #expect(card.title == (source.hasPrefix("Vertrag\n") ? "Vertrag" : DocumentTitlePolicy.fallback))
         }
     }
 
@@ -44,7 +44,7 @@ struct DocumentTitleTests {
     @Test func issuerMustHaveTheCorrectRoleAndBeTitleSuitable() async throws {
         for text in ["Empfänger: Beispiel Versicherung AG", "Aussteller: Sie sind zur Zahlung verpflichtet", "Beispiel Versicherung AG"] {
             let result = try await LocalRuleBasedDocumentAnalyzer().analyze(pages: [.init(number: 1, text: "Beitragsrechnung\n\(text)")])
-            #expect(result.displayTitle == "Beitragsrechnung – Aussteller unbekannt")
+            #expect(result.displayTitle == "Beitragsrechnung")
         }
         let valid = try await LocalRuleBasedDocumentAnalyzer().analyze(pages: [.init(number: 1, text: "Rechnung Nr. 123\nAussteller: Dr. Beispiel e.V.\nBetreff: Fahrradreparatur")])
         #expect(valid.displayTitle == "Rechnung Nr. 123 – Fahrradreparatur – Dr. Beispiel e.V.")
@@ -64,7 +64,7 @@ struct DocumentTitleTests {
             kindEvidence: .init(role: .documentType, value: "contract", page: 1, quote: "Vertrag", origin: .documentHeading),
             subject: .init(role: .subject, value: screenshotFragment, page: 1, quote: quote), title: screenshotFragment)
         let card = BaseAnalysisPipeline.finalize([proposed], pages: pages).documents[0]
-        #expect(card.title == "Vertrag – Aussteller unbekannt")
+        #expect(card.title == "Vertrag")
         #expect(card.subject == nil)
         #expect(card.issues.contains("UNSUPPORTED_SUBJECT"))
     }
@@ -176,11 +176,11 @@ struct DocumentTitleTests {
             let after = try await LocalBaseAnalysisService(store: store).regenerateTitle(documentID: doc.id)
             #expect(after.title == "Meine alte Bezeichnung")
             #expect(after.manualTitle == "Meine alte Bezeichnung")
-            #expect(after.generatedTitle == "Rechnung – Aussteller unbekannt")
+            #expect(after.generatedTitle == "Rechnung")
         }
     }
 
-    @Test(arguments: ["Ohne Titel", DocumentTitlePolicy.fallback])
+    @Test(arguments: ["Ohne Titel", DocumentTitlePolicy.fallback, "Dokument – Aussteller unbekannt"])
     func legacyPlaceholderIsReplacedByFreshAnalysis(_ placeholder: String) async throws {
         try await titleStore(text: "Versicherungsschein\nAussteller: Beispiel GmbH") { _, store, doc in
             var legacy = try json(doc)
@@ -195,6 +195,91 @@ struct DocumentTitleTests {
             #expect(refreshed.title == "Versicherungsschein – Beispiel GmbH")
             #expect(refreshed.generatedTitle == refreshed.title)
             #expect(refreshed.manualTitle == nil)
+        }
+    }
+
+    @Test(arguments: ["Scan_001", "Scan_001.pdf"])
+    func legacyFilenameDoesNotBecomeAManualOverride(_ filename: String) async throws {
+        try await titleStore(text: "Versicherungsschein\nAussteller: Beispiel GmbH") { _, store, doc in
+            var legacy = try json(doc)
+            legacy["title"] = filename
+            legacy.removeValue(forKey: "generatedTitle")
+            legacy.removeValue(forKey: "manualTitle")
+            try JSONSerialization.data(withJSONObject: [legacy]).write(to: store.snapshotURL)
+            let before = try #require(try await store.document(id: doc.id))
+            let refreshed = try await LocalBaseAnalysisService(store: store).regenerateTitle(documentID: doc.id)
+            #expect(refreshed.title == "Versicherungsschein – Beispiel GmbH")
+            #expect(refreshed.generatedTitle == refreshed.title && refreshed.manualTitle == nil)
+            #expect(try nonTitleData(refreshed) == nonTitleData(before))
+        }
+    }
+
+    @Test func explicitlyChosenFilenameRemainsManualUntilReset() async throws {
+        try await titleStore(text: "Versicherungsschein") { _, store, doc in
+            let manual = try await store.saveManualTitle(doc.sourceName, expected: doc)
+            let refreshed = try await LocalBaseAnalysisService(store: store).regenerateTitle(documentID: doc.id)
+            #expect(refreshed.title == manual.title && refreshed.manualTitle == doc.sourceName)
+            #expect(refreshed.generatedTitle == "Versicherungsschein")
+            let reset = try await store.saveManualTitle(nil, expected: refreshed)
+            #expect(reset.title == "Versicherungsschein" && reset.manualTitle == nil)
+            #expect(try nonTitleData(reset) == nonTitleData(manual))
+        }
+    }
+
+    @Test(arguments: ["Betreff: Fahrradreparatur", "Gegenstand: Fahrradreparatur", "Leistung: Fahrradreparatur"])
+    func verifiedSubjectProvidesATitleWithoutInventingAnIssuer(_ text: String) async throws {
+        let result = try await LocalRuleBasedDocumentAnalyzer().analyze(pages: [.init(number: 1, text: text)])
+        #expect(result.displayTitle == "Fahrradreparatur")
+        #expect(result.documents.first?.subject?.quote == text)
+        #expect(result.documents.first?.issuer == nil)
+    }
+
+    @Test func nativeNameUsesCurrentEvidenceWithoutRewritingTheStoredFallback() async throws {
+        try await titleStore(text: "Gegenstand: Fahrradreparatur") { root, store, doc in
+            let legacy = try await store.saveGeneratedTitle("Dokument – Aussteller unbekannt", expected: doc)
+            let profiles = FileMCPProfileSource(url: root.appendingPathComponent("profile.json"))
+            try profiles.save(MCPAccessProfile(vaultPath: store.snapshotURL.path, allowedDocumentIDs: [doc.id], enabled: true, acknowledgedCloudDisclosure: true))
+            let snapshot = try Data(contentsOf: store.snapshotURL)
+            let grant = try Data(contentsOf: root.appendingPathComponent("profile.json"))
+            let name = LocalDocumentName(legacy)
+            #expect(name.value == "Fahrradreparatur" && !name.usesFilename)
+            #expect(name.automaticTitle == "Fahrradreparatur")
+            #expect(try Data(contentsOf: store.snapshotURL) == snapshot)
+            #expect(try Data(contentsOf: root.appendingPathComponent("profile.json")) == grant)
+            #expect(try await store.document(id: doc.id) == legacy)
+
+            var changed = legacy
+            changed.ocrText += "\nEine neue Textfassung."
+            #expect(changed.currentBaseAnalysis == nil)
+            #expect(LocalDocumentName(changed).value == "Scan_001")
+            #expect(LocalDocumentName(changed).usesFilename)
+            var originalChanged = legacy
+            originalChanged.localImport?.originalState = .changed
+            #expect(LocalDocumentName(originalChanged).usesFilename)
+        }
+    }
+
+    @Test func legacyAutomaticTitleWithoutSeparateProvenanceUsesStoredAnalysisMatch() async throws {
+        try await titleStore(text: "Versicherungsschein") { _, store, doc in
+            var legacy = try json(doc)
+            let old = "Versicherungsschein – Aussteller unbekannt"
+            legacy["title"] = old
+            legacy.removeValue(forKey: "generatedTitle")
+            legacy.removeValue(forKey: "manualTitle")
+            var analysis = try #require(legacy["baseAnalysis"] as? [String: Any])
+            var cards = try #require(analysis["documents"] as? [[String: Any]])
+            cards[0]["title"] = old
+            analysis["documents"] = cards
+            legacy["baseAnalysis"] = analysis
+            try JSONSerialization.data(withJSONObject: [legacy]).write(to: store.snapshotURL)
+            let source = try #require(try await store.document(id: doc.id))
+            let snapshot = try Data(contentsOf: store.snapshotURL)
+            #expect(LocalDocumentName(source).value == "Versicherungsschein")
+            #expect(!LocalDocumentName(source).usesFilename)
+            #expect(try Data(contentsOf: store.snapshotURL) == snapshot)
+            let refreshed = try await LocalBaseAnalysisService(store: store).regenerateTitle(documentID: doc.id)
+            #expect(refreshed.title == "Versicherungsschein" && refreshed.manualTitle == nil)
+            #expect(try nonTitleData(refreshed) == nonTitleData(source))
         }
     }
 

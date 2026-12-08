@@ -278,7 +278,7 @@ struct InventoryWorkflowView: View {
                         Toggle(isOn: Binding(get: { model.selected.contains(row.id) }, set: { model.setSelected($0, id: row.id) })) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.title).lineLimit(2)
-                                Text(rowStatus(row)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                Text((row.usesFilename ? "Dateiname · " : "") + rowStatus(row)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .accessibilityLabel("\(row.title) für \(model.profile.connectionName) auswählen")

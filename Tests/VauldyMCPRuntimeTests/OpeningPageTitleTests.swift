@@ -6,6 +6,20 @@ import VauldyDocumentIntelligence
 
 @Suite("Titles from the opening page")
 struct OpeningPageTitleTests {
+    @Test(arguments: ["Betreff", "Gegenstand", "Leistung"])
+    func acceptedSubjectLabelsAreTitlesOnTheOpeningPage(_ label: String) {
+        let result = resolve([line("\(label): Fahrradreparatur", 0.69), line("Guten Tag,", 0.64)])
+        #expect(result.value == "Fahrradreparatur")
+        #expect(result.page == 1)
+    }
+
+    @Test func addedSubjectLabelsStillRejectTablesLowConfidenceAndConflicts() {
+        let table = [line("Leistung: Fahrradreparatur", 0.69), line("Anzahl", 0.69, x: 0.44), line("Betrag", 0.69, x: 0.77)]
+        #expect(resolve(table).value == DocumentTitlePolicy.fallback)
+        #expect(resolve([line("Gegenstand: Fahrradreparatur", 0.69, confidence: 0.40)]).value == DocumentTitlePolicy.fallback)
+        #expect(resolve([line("Gegenstand: Fahrradreparatur", 0.69), line("Leistung: Dachreparatur", 0.65)]).value == DocumentTitlePolicy.fallback)
+        #expect(resolve([line("Guten Tag,", 0.69), line("Leistung: Fahrradreparatur", 0.64)]).value == DocumentTitlePolicy.fallback)
+    }
     @Test func printedOfferUsesItsReferenceAreaAndCorroboratedIssuer() {
         let shared = [
             line("REMO", 0.95),
@@ -94,7 +108,7 @@ struct OpeningPageTitleTests {
         LayoutDocumentTitle.resolve(first: .init(number: 1, lines: lines), later: later, analysis: nil)
     }
 
-    private func line(_ text: String, _ y: Double, x: Double = 0.11) -> TitleLayoutPage.Line {
-        .init(text: text, bounds: CGRect(x: x, y: y, width: 0.3, height: 0.012), confidence: 0.95)
+    private func line(_ text: String, _ y: Double, x: Double = 0.11, confidence: Double = 0.95) -> TitleLayoutPage.Line {
+        .init(text: text, bounds: CGRect(x: x, y: y, width: 0.3, height: 0.012), confidence: confidence)
     }
 }

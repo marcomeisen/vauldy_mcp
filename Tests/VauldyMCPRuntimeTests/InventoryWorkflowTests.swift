@@ -51,6 +51,75 @@ private struct InventoryFixture {
 
 @Suite("Guided inventory reconciliation and renewed grants")
 struct InventoryWorkflowTests {
+    @Test func nativeGrantRowsUseReadableNamesWithoutChangingStoredTitlesOrGrants() async throws {
+        let f = try InventoryFixture()
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        let id = try await f.imported("Scan_001.pdf", "synthetic original")
+        let document = try #require(try await f.store.document(id: id))
+        let legacy = try await f.store.saveGeneratedTitle("Dokument – Aussteller unbekannt", expected: document)
+        let profile = try f.profile([id])
+        let snapshot = try Data(contentsOf: f.store.snapshotURL)
+        let profileURL = f.installation.profileURL(profile.connectionID)
+        let grant = try Data(contentsOf: profileURL)
+        let local = try await MCPInventoryQualityService(store: f.store).report(verifyOriginalIDs: [])
+        let archive = try await MCPInventoryQualityService.archiveReport(at: f.store.snapshotURL, verifyOriginalIDs: [])
+        for report in [local, archive] {
+            let row = try #require(report.rows.first)
+            #expect(row.id == id)
+            #expect(row.title == "Rechnung – Wartung Fahrrad – Beispiel Service GmbH – 2026")
+            #expect(!row.usesFilename)
+            #expect(row.originalVerificationPending)
+            #expect(report.eligibleIDs.isEmpty)
+        }
+        #expect(try await f.store.document(id: id) == legacy)
+        #expect(try Data(contentsOf: f.store.snapshotURL) == snapshot)
+        #expect(try Data(contentsOf: profileURL) == grant)
+    }
+
+    @Test func sqliteGrantOverviewDiscardsOldRawTitleCacheWithoutMigratingDocuments() async throws {
+        struct LegacyCacheRow: Encodable {
+            let recordVersion: String
+            let row: MCPInventoryQualityReport.Row
+        }
+        let f = try InventoryFixture()
+        defer { try? FileManager.default.removeItem(at: f.root) }
+        try FileManager.default.createDirectory(at: f.installation.root, withIntermediateDirectories: true)
+        _ = try LocalDocumentStore.createSQLite(at: f.store.root)
+        let id = try await f.imported("Scan_001.pdf", "synthetic original")
+        let document = try #require(try await f.store.document(id: id))
+        let legacy = try await f.store.saveGeneratedTitle("Rechnung – Aussteller unbekannt", expected: document)
+        let version = try #require(try LocalVaultSnapshotSource(fileURL: f.store.snapshotURL).database().inventoryRecordVersions()[id])
+        let staleRow = MCPInventoryQualityReport.Row(id: id, title: "Rechnung – Aussteller unbekannt",
+            original: .available, processing: "source-ready", coverage: "complete", analysis: "completed",
+            readable: true, expectedPages: 1, processedPages: 1, unfilledBaseFields: [])
+        let oldCache = f.store.root.appendingPathComponent("grant-overview-v1.plist")
+        let oldBytes = try PropertyListEncoder().encode([id: LegacyCacheRow(recordVersion: version, row: staleRow)])
+        try oldBytes.write(to: oldCache)
+        let snapshot = try Data(contentsOf: f.store.snapshotURL)
+        let service = MCPInventoryQualityService(store: f.store)
+        for report in [try await service.overview(), try await service.overview()] {
+            #expect(report.rows.first?.title == "Rechnung")
+            #expect(report.rows.first?.usesFilename == false)
+        }
+        #expect(try Data(contentsOf: oldCache) == oldBytes)
+        #expect(try Data(contentsOf: f.store.snapshotURL) == snapshot)
+        #expect(try await f.store.document(id: id) == legacy)
+    }
+
+    @Test func archiveGrantRowLabelsFilenameOnlyWhenNoTitleEvidenceExists() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID(), snapshot = root.appendingPathComponent("archive.json")
+        try JSONSerialization.data(withJSONObject: [["id": id.uuidString, "title": "Dokument – Aussteller unbekannt",
+            "sourceName": "Scan_001.pdf", "status": "indexed", "ocrText": "Synthetic text"]]).write(to: snapshot)
+        let before = try Data(contentsOf: snapshot)
+        let report = try await MCPInventoryQualityService.archiveReport(at: snapshot)
+        #expect(report.rows.first?.title == "Scan_001")
+        #expect(report.rows.first?.usesFilename == true)
+        #expect(try Data(contentsOf: snapshot) == before)
+    }
+
     @Test func sqliteOverviewTracksChangedRowsAndExpiresCheckedSelection() async throws {
         let f = try InventoryFixture()
         defer { try? FileManager.default.removeItem(at: f.root) }

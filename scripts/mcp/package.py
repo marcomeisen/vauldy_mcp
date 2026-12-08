@@ -101,17 +101,33 @@ def remove_signing_detritus(app):
 
 
 def install_app_icon(app):
-    icon = ROOT / 'assets' / 'app-icon' / 'Vauldy.icns'
-    if not icon.is_file():
-        raise SystemExit('Missing Vauldy app icon: assets/app-icon/Vauldy.icns')
-    for bundle in (app, app / 'Contents' / 'Resources' / 'Vauldy MCP Status.app'):
-        resources = bundle / 'Contents' / 'Resources'
-        resources.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(icon, resources / icon.name)
-        info = bundle / 'Contents' / 'Info.plist'
-        metadata = plistlib.loads(info.read_bytes())
-        metadata['CFBundleIconFile'] = icon.name
-        info.write_bytes(plistlib.dumps(metadata))
+    source = ROOT / 'assets' / 'app-icon' / 'Vauldy.png'
+    if not source.is_file():
+        raise SystemExit('Missing Vauldy app icon source: assets/app-icon/Vauldy.png')
+    # Derive every representation from the current source, not a possibly stale
+    # checked-in ICNS. Conversion uses the native macOS tools, before signing.
+    with tempfile.TemporaryDirectory(prefix='vauldy-icon-') as temp:
+        work = Path(temp)
+        iconset = work / 'Vauldy.iconset'
+        iconset.mkdir()
+        for points in (16, 32, 128, 256, 512):
+            for scale in (1, 2):
+                pixels = str(points * scale)
+                suffix = '@2x' if scale == 2 else ''
+                destination = iconset / f'icon_{points}x{points}{suffix}.png'
+                run(['sips', '-s', 'format', 'png', '-z', pixels, pixels, str(source),
+                     '--out', str(destination)], stdout=subprocess.DEVNULL)
+        icon = work / 'Vauldy.icns'
+        run(['iconutil', '-c', 'icns', str(iconset), '-o', str(icon)])
+        for bundle in (app, app / 'Contents' / 'Resources' / 'Vauldy MCP Status.app'):
+            resources = bundle / 'Contents' / 'Resources'
+            resources.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(icon, resources / icon.name)
+            shutil.copy2(source, resources / source.name)
+            info = bundle / 'Contents' / 'Info.plist'
+            metadata = plistlib.loads(info.read_bytes())
+            metadata['CFBundleIconFile'] = icon.name
+            info.write_bytes(plistlib.dumps(metadata))
 
 
 def main():

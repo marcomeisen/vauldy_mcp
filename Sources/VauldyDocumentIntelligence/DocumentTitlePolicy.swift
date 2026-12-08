@@ -3,7 +3,20 @@ import Foundation
 /// Conservative text-only title policy. Source evidence alone does not make prose a title.
 /// No filename, recipient, bank account or unlabelled organization is treated as an issuer.
 public enum DocumentTitlePolicy {
-    public static let fallback = "Dokument – Aussteller unbekannt"
+    public static let fallback = "Dokument"
+
+    /// Old automatic titles encoded an absent optional field as part of the name.
+    /// Use only for titles with automatic provenance, never for a manual override.
+    package static func removingLegacyMissingIssuer(_ title: String) -> String {
+        title.components(separatedBy: " – ")
+            .filter { $0.trimmingCharacters(in: .whitespacesAndNewlines) != "Aussteller unbekannt" }
+            .joined(separator: " – ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    package static func isNeutralTitle(_ title: String) -> Bool {
+        ["", "Dokument", "Ohne Titel", "Freigegebenes Dokument"].contains(removingLegacyMissingIssuer(title))
+    }
 
     static func normalized(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -59,14 +72,15 @@ public enum DocumentTitlePolicy {
         // e.g. "Versicherungsschein", instead of replacing it with a broad category.
         let ambiguous = card.issues.contains("DOCUMENT_STRUCTURE_AMBIGUOUS")
         let heading = card.kindEvidence?.quote.trimmingCharacters(in: .whitespaces)
-        let primary = ambiguous ? "Dokument" : (heading.flatMap { isTitlePhrase($0) ? normalized($0) : nil } ?? card.kind.title)
+        let subject = (card.subject?.value).flatMap { isTitlePhrase($0) ? normalized($0) : nil }
+        let primary = ambiguous ? fallback : (heading.flatMap { isTitlePhrase($0) ? normalized($0) : nil }
+            ?? (card.kind == .unknown ? subject : nil) ?? card.kind.title)
         var parts = [primary]
-        if !ambiguous, let subject = card.subject?.value, isTitlePhrase(subject),
+        if !ambiguous, let subject,
            !BaseAnalysisPipeline.folded(primary).contains(BaseAnalysisPipeline.folded(subject)) {
-            parts.append(normalized(subject))
+            parts.append(subject)
         }
         if let issuer = card.issuer?.value, isTitlePhrase(issuer) { parts.append(normalized(issuer)) }
-        else { parts.append("Aussteller unbekannt") }
         if !ambiguous, card.kind != .unknown, let year = card.titleYear?.value,
            !parts.joined(separator: " ").contains(year) { parts.append(year) }
         // Drop optional detail rather than truncate an arbitrary clause.

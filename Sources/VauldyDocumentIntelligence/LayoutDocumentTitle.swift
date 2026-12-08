@@ -260,7 +260,6 @@ package struct LayoutDocumentTitle: Sendable {
     private static func compose(_ heading: String, issuer: String?, year: String? = nil) -> String {
         var parts = [heading]
         if let issuer, !key(heading).contains(key(issuer)) { parts.append(issuer) }
-        else if issuer == nil { parts.append("Aussteller unbekannt") }
         if let year, !parts.contains(where: { $0.contains(year) }) { parts.append(year) }
         return parts.joined(separator: " – ")
     }
