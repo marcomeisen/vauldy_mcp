@@ -24,6 +24,10 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
     @Published var onlyUnshared = false
     @Published var localChoices: [UUID: String] = [:]
     private static var lastOverview: (url: URL, report: MCPInventoryQualityReport)?
+    // Display findings survive a cheap list refresh only while the saved record
+    // version still matches. They never replace the fresh confirmation report.
+    private var checkedDisplayRows: [UUID: MCPInventoryQualityReport.Row] = [:]
+    private var checkingSelectedOriginals = false
     @Published var disclosureText: String?
     func showDisclosure(_ id: UUID) {
         let url = snapshotURL
@@ -45,7 +49,7 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
             return try await MCPInventoryQualityService(store: store).report(verifyOriginalIDs: verifyOriginalIDs, grantScope: grantScope,
                 onOriginalCheck: { [weak self] index, total, name in
                     Task { @MainActor in
-                        guard let self, self.busy, self.committing else { return }
+                        guard let self, self.busy, self.checkingSelectedOriginals else { return }
                         self.reportCheckDone = index - 1
                         self.reportCheckTotal = total
                         self.currentOriginalName = name
@@ -55,12 +59,12 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
                 }) { [weak self] done, total in
                 if done == total || done % 20 == 0 {
                     Task { @MainActor in
-                        guard let self, self.busy, !self.reportPreparing else { return }
+                        guard let self, self.busy, self.checkingSelectedOriginals else { return }
                         self.reportCheckDone = done
                         self.reportCheckTotal = total
                         if done == total {
                             self.currentOriginalName = ""; self.currentOriginalStartedAt = nil
-                            self.progress = "\(done) Originale geprüft · Freigabe wird gespeichert …"
+                            self.progress = "\(done) Originale geprüft."
                         }
                     }
                 }
@@ -137,6 +141,33 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
         report?.rows.count { !$0.selectable && !profile.allowedDocumentIDs.contains($0.id) } ?? 0
     }
     var newlySelectedIDs: Set<UUID> { selected.subtracting(profile.allowedDocumentIDs) }
+    var blockedSelectedIDs: Set<UUID> {
+        guard let report else { return [] }
+        // A pending check alone must not block selecting a previously readable
+        // original. Confirmation still verifies every newly selected original.
+        return newlySelectedIDs.subtracting(report.selectableIDs)
+    }
+    var canRestoreSelectedOriginalAccess: Bool {
+        let blocked = blockedSelectedIDs
+        return usesLocalStore && (report?.rows.contains {
+            blocked.contains($0.id) && $0.requiresOriginalVerification && $0.original != .available
+        } ?? false)
+    }
+    func blockedSelectionReason(for id: UUID) -> String {
+        guard let row = report?.rows.first(where: { $0.id == id }) else {
+            return "Nicht mehr im aktuellen Dokumentbestand."
+        }
+        if row.original == .changed { return "Die Originaldatei wurde verändert. Wähle die aktuelle Fassung neu aus." }
+        if row.original == .unavailable { return "Die Originaldatei ist nicht erreichbar. Erteile den Zugriff auf den Originalordner erneut." }
+        if !row.readable { return "Es ist noch kein nutzbarer Dokumenttext vorhanden. Prüfe den Text dieses Dokuments." }
+        return "Der Zugriff auf die Originaldatei muss erneut geprüft werden."
+    }
+    func removeBlockedSelection() {
+        guard !busy else { return }
+        selected.subtract(blockedSelectedIDs)
+        acknowledged = false; acknowledgedReview = false
+        error = ""; step = 1
+    }
     var selectedOutsideVisibleRowsCount: Int {
         newlySelectedIDs.subtracting(Set(visibleRows.map(\.id))).count
     }
@@ -144,16 +175,19 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
         guard !busy else { return }
         selected.formUnion(visibleNewEligibleIDs)
         acknowledged = false; acknowledgedReview = false
+        error = ""
     }
     func selectAllVisibleReview() {
         guard !busy else { return }
         selected.formUnion(visibleReviewSelectableIDs)
         acknowledged = false; acknowledgedReview = false
+        error = ""
     }
     func clearNewSelection() {
         guard !busy else { return }
         selected.subtract(newlySelectedIDs)
         acknowledged = false; acknowledgedReview = false
+        error = ""
     }
     func loadSources() async {
         do { sources = try await LocalWatchedFolderStore(store: store).folders(); sourceIDs = Set(sources.filter(\.enabled).map(\.id)) }
@@ -208,8 +242,11 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
             else { value = try await currentReport(verifyOriginalIDs: []) }
             Self.lastOverview = (snapshotURL, value)
         }
+        let versions = Dictionary(uniqueKeysWithValues: value.rows.map { ($0.id, $0.version) })
+        checkedDisplayRows = checkedDisplayRows.filter { versions[$0.key] == $0.value.version }
+        report = .init(createdAt: value.createdAt, snapshotDigest: value.snapshotDigest,
+            rows: value.rows.map { checkedDisplayRows[$0.id] ?? $0 })
         documentFingerprints = Dictionary(uniqueKeysWithValues: value.rows.map { ($0.id, $0.localFingerprint) })
-        report = value
         if !isNewConnection { localChoices = try MCPLocalDocumentChoices(installation: installation).load(for: profile.connectionID) }
         step = 1
     }
@@ -224,7 +261,69 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
         }
     }
     func reportOnly() {
-        run("Dokumente und Originalzugriff werden geprüft …") { [self] in try await makeReport() }
+        run("Dokumente und Originalzugriff werden geprüft …") { [self] in
+            try await makeReport()
+            // Explicit retry also revisits known failures after deselection.
+            // Otherwise a repaired source with the same saved record version
+            // would remain permanently disabled by its previous display finding.
+            let present = Set(report?.rows.map(\.id) ?? [])
+            let previouslyBlocked = Set(checkedDisplayRows.values.filter { !$0.selectable }.map(\.id))
+                .intersection(present)
+            let ids = newlySelectedIDs.union(previouslyBlocked)
+            guard !ids.isEmpty else { return }
+            let current = try await verifyOriginals(ids)
+            incorporateVerification(current)
+            if !blockedSelectedIDs.isEmpty {
+                throw InventoryWorkflowProblem(message: selectionProblemDescription)
+            }
+            if reviewCount > 0 {
+                error = "\(SetupText.documents(reviewCount)) \(reviewCount == 1 ? "hat" : "haben") Prüfhinweise. Prüfe die Hinweise und bestätige anschließend deine Auswahl erneut."
+            }
+        }
+    }
+
+    private func verifyOriginals(_ ids: Set<UUID>) async throws -> MCPInventoryQualityReport {
+        reportPreparing = false; reportCheckDone = 0; reportCheckTotal = ids.count
+        currentOriginalName = ""; currentOriginalStartedAt = nil
+        progress = ids.isEmpty ? "Bestand und Freigabe werden geprüft …" : "Originalzugriff prüfen · 0 von \(ids.count)"
+        checkingSelectedOriginals = true
+        defer {
+            checkingSelectedOriginals = false
+            currentOriginalName = ""; currentOriginalStartedAt = nil
+        }
+        let current = try await currentReport(verifyOriginalIDs: ids, grantScope: ids)
+        try Task.checkCancellation()
+        reportCheckDone = ids.count
+        progress = "\(ids.count) Originale geprüft."
+        return current
+    }
+
+    private func incorporateVerification(_ current: MCPInventoryQualityReport) {
+        var updates: [UUID: MCPInventoryQualityReport.Row] = [:]
+        for row in current.rows {
+            var display = row
+            // This merged overview is not a reusable grant attestation. The
+            // next confirmation always obtains its own scoped verification.
+            display.originalVerificationPending = row.requiresOriginalVerification
+            updates[row.id] = display
+            checkedDisplayRows[row.id] = display
+            documentFingerprints[row.id] = row.localFingerprint
+        }
+        let overview = report ?? current
+        let existingIDs = Set(overview.rows.map(\.id))
+        let rows = overview.rows.map { updates[$0.id] ?? $0 }
+            + current.rows.filter { !existingIDs.contains($0.id) }.compactMap { updates[$0.id] }
+        report = .init(createdAt: overview.createdAt, snapshotDigest: overview.snapshotDigest, rows: rows)
+    }
+
+    private var selectionProblemDescription: String {
+        let ids = blockedSelectedIDs.sorted { $0.uuidString < $1.uuidString }
+        let examples = ids.prefix(2).map { id in
+            let title = report?.rows.first(where: { $0.id == id })?.title ?? "Dokument \(id.uuidString.prefix(8))"
+            let name = String(title.prefix(100)).replacingOccurrences(of: "\n", with: " ")
+            return "„\(name)“: \(blockedSelectionReason(for: id))"
+        }.joined(separator: " ")
+        return "Für \(SetupText.documents(ids.count)) ist die Freigabe noch nicht möglich. \(examples) Die Auswahl wurde noch nicht gespeichert."
     }
     func isKeptLocal(_ id: UUID) -> Bool {
         guard let fingerprint = documentFingerprints[id] else { return false }
@@ -252,21 +351,35 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
         guard !busy, !value || profile.allowedDocumentIDs.contains(id) || report?.selectableIDs.contains(id) == true else { return }
         if value { selected.insert(id) } else { selected.remove(id) }
         acknowledged = false; acknowledgedReview = false
+        error = ""
     }
     func prepareApproval() {
-        guard !busy, acknowledged, let report, reviewCount == 0 || acknowledgedReview else { return }
+        guard !busy, acknowledged, let report, blockedSelectedIDs.isEmpty,
+              reviewCount == 0 || acknowledgedReview else { return }
         confirm(.init(profile: profile, ids: selected, digest: LocalInventoryFingerprint.grantDigest(Dictionary(uniqueKeysWithValues: report.rows.filter { newlySelectedIDs.contains($0.id) }.map { ($0.id, $0.version) })), acknowledgedReview: acknowledgedReview))
     }
     func confirm(_ frozen: InventoryGrantApproval) {
         run("Bestand und bestätigte Freigabe werden erneut geprüft …") { [self] in
             committing = true; defer { committing = false }
             let newlyGranted = frozen.ids.subtracting(frozen.profile.allowedDocumentIDs)
-            reportPreparing = false; reportCheckDone = 0; reportCheckTotal = newlyGranted.count
-            currentOriginalName = ""; currentOriginalStartedAt = nil
-            progress = newlyGranted.isEmpty ? "Bestand und Freigabe werden gespeichert …" : "Ausgewählte Originale prüfen · 0 von \(newlyGranted.count)"
-            let current = try await currentReport(verifyOriginalIDs: newlyGranted, grantScope: newlyGranted)
-            guard current.snapshotDigest == frozen.digest else { throw LocalInventoryError.changed }
-            try current.validateSelection(frozen.ids, acknowledgedReview: frozen.acknowledgedReview, preserving: frozen.profile.allowedDocumentIDs)
+            let current = try await verifyOriginals(newlyGranted)
+            incorporateVerification(current)
+            guard current.snapshotDigest == frozen.digest else {
+                acknowledged = false; acknowledgedReview = false; step = 1
+                throw LocalInventoryError.changed
+            }
+            do {
+                try current.validateSelection(frozen.ids, acknowledgedReview: frozen.acknowledgedReview, preserving: frozen.profile.allowedDocumentIDs)
+            } catch MCPAccessError.notAuthorized {
+                acknowledged = false; acknowledgedReview = false; step = 1
+                if !blockedSelectedIDs.isEmpty { throw InventoryWorkflowProblem(message: selectionProblemDescription) }
+                let review = newlyGranted.intersection(current.reviewIDs).count
+                if review > 0 {
+                    throw InventoryWorkflowProblem(message: "\(SetupText.documents(review)) \(review == 1 ? "hat" : "haben") Prüfhinweise. Prüfe die Hinweise und bestätige die angezeigte Auswahl erneut. Die Freigabe wurde noch nicht gespeichert.")
+                }
+                throw InventoryWorkflowProblem(message: "Die ausgewählten Originale konnten noch nicht vollständig bestätigt werden. Prüfe sie erneut, bevor du die Freigabe bestätigst.")
+            }
+            progress = "Originale geprüft · Freigabe wird gespeichert …"
             if let createConnection {
                 var created = frozen.profile
                 try created.applySelection(frozen.ids, acknowledged: true, newConnection: true)

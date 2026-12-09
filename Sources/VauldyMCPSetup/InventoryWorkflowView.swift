@@ -49,7 +49,9 @@ struct InventoryWorkflowView: View {
             }
             if !model.error.isEmpty && !(model.step == 1 && model.report == nil) {
                 SetupNotice(text: model.error, warning: true)
-                if !model.busy && !model.completed { Button("Dokumente erneut prüfen", action: model.reportOnly) }
+                if !model.busy && !model.completed && model.blockedSelectedIDs.isEmpty {
+                    Button("Originalzugriff erneut prüfen", action: model.reportOnly)
+                }
             }
             if model.busy {
                 HStack(spacing: 10) {
@@ -183,34 +185,79 @@ struct InventoryWorkflowView: View {
     }
 
     private var selectionFooter: some View {
-        HStack(spacing: 12) {
-            Text("\(SetupText.documents(model.selected.count)) ausgewählt")
-                .font(.callout).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            if let onKeepLocal, model.isNewConnection {
-                Button("Nur lokal behalten", action: onKeepLocal)
-                    .accessibilityIdentifier("grant-keep-local")
+        VStack(alignment: .leading, spacing: 12) {
+            if !model.blockedSelectedIDs.isEmpty { blockedSelection }
+            HStack(spacing: 12) {
+                Text("\(SetupText.documents(model.selected.count)) ausgewählt")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if let onKeepLocal, model.isNewConnection {
+                    Button("Nur lokal behalten", action: onKeepLocal)
+                        .accessibilityIdentifier("grant-keep-local")
+                }
+                Button("Auswahl überprüfen") {
+                    model.step = 2; model.acknowledged = false; model.acknowledgedReview = false
+                }
+                .buttonStyle(SetupPrimaryButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(!model.blockedSelectedIDs.isEmpty || (model.isNewConnection ? model.selected.isEmpty : (!model.selectionChanged && !model.updatesChatGPT)))
+                .accessibilityIdentifier("grant-review-selection")
             }
-            Button("Auswahl überprüfen") {
-                model.step = 2; model.acknowledged = false; model.acknowledgedReview = false
-            }
-            .buttonStyle(SetupPrimaryButtonStyle())
-            .keyboardShortcut(.defaultAction)
-            .disabled(model.isNewConnection ? model.selected.isEmpty : (!model.selectionChanged && !model.updatesChatGPT))
-            .accessibilityIdentifier("grant-review-selection")
         }
     }
 
     private var approvalFooter: some View {
-        HStack(spacing: 12) {
-            Button("Auswahl bearbeiten") { model.step = 1 }
-            Spacer(minLength: 8)
-            Button(model.selected.isEmpty ? "Alle Freigaben entfernen" : "\(SetupText.documents(model.selected.count)) freigeben", action: model.prepareApproval)
-                .buttonStyle(SetupPrimaryButtonStyle())
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.acknowledged || (model.reviewCount > 0 && !model.acknowledgedReview))
-                .accessibilityIdentifier("grant-confirm-selection")
+        VStack(alignment: .leading, spacing: 12) {
+            if !model.blockedSelectedIDs.isEmpty { blockedSelection }
+            HStack(spacing: 12) {
+                Button("Auswahl bearbeiten") { model.step = 1 }
+                Spacer(minLength: 8)
+                Button(model.selected.isEmpty ? "Alle Freigaben entfernen" : "\(SetupText.documents(model.selected.count)) freigeben", action: model.prepareApproval)
+                    .buttonStyle(SetupPrimaryButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!model.blockedSelectedIDs.isEmpty || !model.acknowledged || (model.reviewCount > 0 && !model.acknowledgedReview))
+                    .accessibilityIdentifier("grant-confirm-selection")
+            }
         }
+    }
+
+    private var blockedSelection: some View {
+        let ids = model.blockedSelectedIDs.sorted { $0.uuidString < $1.uuidString }
+        return VStack(alignment: .leading, spacing: 10) {
+            Label(ids.count == 1 ? "1 Dokument braucht deine Aufmerksamkeit" : "\(SetupText.documents(ids.count)) brauchen deine Aufmerksamkeit", systemImage: "exclamationmark.triangle")
+                .font(.callout.weight(.semibold))
+            ForEach(Array(ids.prefix(3)), id: \.self) { id in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.report?.rows.first(where: { $0.id == id })?.title ?? "Dokument \(id.uuidString.prefix(8))")
+                        .font(.callout).lineLimit(2)
+                    Text(model.blockedSelectionReason(for: id))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if ids.count > 3 {
+                Text("\(ids.count - 3) weitere betroffene Dokumente sind in der Auswahl gekennzeichnet.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { blockedSelectionActions }
+                VStack(alignment: .leading, spacing: 10) { blockedSelectionActions }
+            }
+        }
+        .padding(14)
+        .setupPanel()
+        .accessibilityIdentifier("grant-blocked-selection")
+    }
+
+    @ViewBuilder private var blockedSelectionActions: some View {
+        if model.canRestoreSelectedOriginalAccess {
+            Button("Originalzugriff wiederherstellen") {
+                model.step = 0; model.error = ""
+                model.acknowledged = false; model.acknowledgedReview = false
+            }
+        }
+        Button("Originalzugriff erneut prüfen", action: model.reportOnly)
+        Button("Betroffene Dokumente abwählen", action: model.removeBlockedSelection)
+            .accessibilityIdentifier("grant-remove-blocked-selection")
     }
 
     private var sources: some View {
@@ -264,7 +311,7 @@ struct InventoryWorkflowView: View {
                     .disabled(model.newlySelectedIDs.isEmpty)
                     .accessibilityIdentifier("grant-clear-new-selection")
                 Spacer()
-                Text("Geprüft \(report.createdAt.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
+                Text("Übersicht \(report.createdAt.formatted(date: .omitted, time: .shortened))").font(.caption).foregroundStyle(.secondary)
             }
             Text("Sammelauswahl betrifft nur angezeigte Treffer. Dokumente mit Prüfhinweisen benötigen eine zusätzliche Bestätigung; künftige Importe bleiben ohne Freigabe.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -318,7 +365,7 @@ struct InventoryWorkflowView: View {
                 Toggle("Gespeichertes Dokument \(id.uuidString.prefix(8)) · derzeit nicht im Bestand", isOn: Binding(get: { model.selected.contains(id) }, set: { model.setSelected($0, id: id) }))
             }
             ForEach(model.importIssues) { issue in SetupNotice(text: "\(issue.source) · \(issue.message)", warning: true) }
-            Button("Dokumente erneut prüfen", action: model.reportOnly)
+            Button("Originalzugriff erneut prüfen", action: model.reportOnly)
         }.disabled(model.busy)
     }
 

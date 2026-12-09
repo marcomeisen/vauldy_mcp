@@ -39,6 +39,11 @@ public struct MCPInventoryQualityReport: Sendable {
     public let createdAt: Date
     public let snapshotDigest: String
     public let rows: [Row]
+    package init(createdAt: Date, snapshotDigest: String, rows: [Row]) {
+        self.createdAt = createdAt
+        self.snapshotDigest = snapshotDigest
+        self.rows = rows
+    }
     public var nativeVerification: MCPNativeOriginalVerification {
         .init(snapshotDigest: snapshotDigest, checkedAt: createdAt,
               verifiedIDs: rows.filter { $0.original == .available && !$0.originalVerificationPending }.map(\.id).sorted { $0.uuidString < $1.uuidString })
