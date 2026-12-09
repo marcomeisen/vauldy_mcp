@@ -51,8 +51,20 @@ Die neue branchgebundene Prüfung liegt in
 `.github/workflows/macos-graphit-preview.yml`: gezielte Titel-, Layout-, Anzeige-,
 Freigabe- und Privacy-Tests, frischer Paketbau, reale stdio-Kommunikation,
 Titelpflege über CLI/MCP, isolierter nativer Startup-Smoke und Paketnachweise.
-Ausgeführte Ergebnisse und Buildkennung werden im Entwicklungsstand ergänzt.
-Ein erfolgreiches Vorschaupaket ersetzt keine vollständige Release-Abnahme.
+Der [native Prüflauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48171630000)
+auf `a34200aab86490de3a08d12377430685ab82004b` bestand mit **115 Tests in 11 Suites**
+sowie allen Paket-, stdio-, Titelpflege-, Startup- und Herkunftsprüfungen.
+Das geprüfte Paket ist **0.15.1**, Build
+`macho.9c55d56496c73ff883d6ab3bfd04c31e`, ZIP SHA-256
+`24340df55d864bc87351001628278bad003c96b605d48fcdfd4537c2f5635849`.
+
+Die [vollständige Swift-Suite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48171629612)
+meldete 454 Tests in 67 Suites, 207 Issues in 11 Suites. Die fehlgeschlagenen
+Suiten und ihre jeweiligen Issue-Zahlen entsprechen dem vorigen 0.15.0-Lauf;
+daraus folgt keine vollständige Ursachenklärung. Die Titel-/Anzeige-Suites
+bestanden auch innerhalb dieses Gesamtlaufs. Das ad-hoc signierte Paket ist eine
+Entwicklungsvorschau, keine vollständige Release-Abnahme. Die nachfolgende
+[Freigabekorrektur in 0.15.2](grant-recovery-fix.md) enthält diesen Graphit-/Titelstand.
 
 Der direkte Zugriff auf die konkrete Kundeninstallation war bei der Untersuchung
 nicht verbunden. Die Ursachen wurden am Code und an synthetischen Fällen untersucht;

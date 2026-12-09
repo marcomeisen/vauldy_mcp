@@ -1,5 +1,69 @@
 # Vauldy Local-First · Entwicklungsstand
 
+## Blockierte Dokumentfreigabe wieder aufnehmen · 09.12.2026 · 0.15.2
+
+- Geprüfter Programmstand `36447d93482739c34ee4c01068498499f687aa47` auf
+  `feature/vereinfachter-ux-flow`. Die Änderung enthält Graphit, V-Logo und die
+  Titelkorrekturen aus 0.15.1; der Produktname bleibt Vauldy.
+- Ursache: Nach einer fehlgeschlagenen abschließenden Originalprüfung blieb der
+  alte Übersichtsbericht sichtbar. „Erneut prüfen“ konnte denselben ungeprüften
+  Cache laden. Ein einziges nicht freigabefähiges Dokument blockierte damit die
+  vollständige Auswahl ohne einen konkreten, nutzbaren Fehlerhinweis.
+- Aktuelle Prüfbefunde werden in die vollständige Anzeige übernommen. Betroffene
+  Dokumente, fehlender Zugriff und veränderte Originale werden konkret benannt.
+  Zustimmung wird zurückgesetzt; die Auswahl bleibt erhalten. Originalzugriff
+  kann repariert oder die blockierte Teilmenge ausdrücklich abgewählt werden.
+- Explizites erneutes Prüfen verifiziert ausgewählte neue Originale und bekannte
+  negative Befunde. Reparierte, bereits abgewählte Dokumente werden wieder
+  auswählbar, ohne automatisch ausgewählt oder freigegeben zu werden. Die eigentliche
+  Bestätigung verwendet weiter nur den frischen Bericht für exakt neu bestätigte IDs.
+  Runtime-Validierungsregeln, bestehende Freigaben und Originalbytes bleiben erhalten.
+- [Gezielter nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895771):
+  **121 Tests in 12 Suites bestanden**, darunter sechs neue Recovery-Testfunktionen
+  mit beiden Originalfehlerfällen. Frischer Release-Build aller sechs Programme,
+  reale paketierte stdio, Titelpflege, isolierter Startup-Smoke und Paketnachweise
+  bestanden. macOS 15.8.2 ARM64, Xcode 26.3, Apple Swift 6.2.4.
+- [Gesamtsuite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895720):
+  **460 Tests in 68 Suites, 207 Issues in 11 Suites**, 948,670 s. Die Recovery-Suite
+  besteht auch dort. Fehlgeschlagene Suiten und jeweilige Issue-Zahlen entsprechen
+  dem vorigen 0.15.1-Lauf; kein vollständiger Ursachenbeweis und kein grüner Release-Gate.
+- Tatsächlich geprüftes Paket **0.15.2**, Build `macho.2dd26d1fcb5e3e6ab21b33f11b951487`;
+  ZIP SHA-256 `526d3f57083835e620faf1d7d6c94a2a9da7057230eb2b893c24ab19925fe623`,
+  22.658.239 Bytes. Heruntergeladenes Artefakt, enthaltenes Installations-ZIP,
+  Manifest und alle sechs Programme gegen die CI-Prüfnachweise verifiziert.
+  Ad-hoc signierte Entwicklungsvorschau für Apple Silicon ab macOS 14.
+- Der ausdrücklich benannte hiesige Arbeitsordner ist bereinigt: zwei alte ZIPs
+  und drei temporäre Arbeitsdateien entfernt, zusammen 67.829.229 Bytes. Aktuelles
+  Paket und Projektquellen bleiben erhalten.
+- [Umsetzung](grant-recovery-fix.md) und
+  [maschinenlesbarer Prüfnachweis](quality/grant-recovery-2026-12-09/summary.json).
+  Reale Kundendokumente wurden nicht inspiziert; der Mac war beim Statusabruf
+  nicht verbunden. Keine produktive Installation, Profiländerung oder Veröffentlichung
+  durch den Agenten. Native Sichtprüfung und tatsächliche Zielchat-Nutzung stehen aus.
+
+## Graphit, reduziertes Logo und Dokumenttitel · 08.12.2026 · 0.15.1
+
+- Umsetzung auf `feature/vereinfachter-ux-flow`, geprüfter Programmstand
+  `a34200aab86490de3a08d12377430685ab82004b`. Graphit ersetzt grüne Akzente;
+  ein reduziertes V-Zeichen erscheint in Einrichtung, Finder und Dock.
+- Automatische Titel lassen fehlende Aussteller aus. Die native Anzeige bereinigt
+  alte Platzhalter und nutzt aktuelle gespeicherte Analysebelege. Originaldateinamen
+  mit und ohne Endung sind als alte automatische Fallbacks erkennbar. Eigene Titel
+  bleiben vorrangig; ohne Beleg bleibt ein ausdrücklich gekennzeichneter Dateiname.
+- [Gezielter nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48171630000):
+  115 Tests in 11 Suites bestanden; frischer Release-Build aller sechs Programme,
+  paketierte stdio, Titelpflege über CLI/MCP, isolierter Startup-Smoke sowie
+  Paket-/Icon-Herkunft bestanden. macOS 15.8.2 ARM64, Xcode 26.3, Apple Swift 6.2.4.
+- Geprüftes ad-hoc Paket **0.15.1**, Build `macho.9c55d56496c73ff883d6ab3bfd04c31e`;
+  ZIP SHA-256 `24340df55d864bc87351001628278bad003c96b605d48fcdfd4537c2f5635849`.
+- [Gesamtsuite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48171629612):
+  454 Tests in 67 Suites, 207 Issues in 11 Suites. Dieselben fehlgeschlagenen
+  Suiten und jeweiligen Issue-Zahlen wie im vorherigen UX-Lauf; kein vollständiger
+  Ursachenbeweis. Vor Veröffentlichung bleibt die vollständige Regression offen.
+- Details: [Graphit und Titelursachen](graphit-title-fix.md). Der reale Vauldy-Mac
+  war nicht verbunden; einzelne Kundendokumente wurden nicht inspiziert. Native
+  Sichtprüfung und echter synthetischer Zielchat-Nachweis stehen weiter aus.
+
 ## Vereinfachter Begleiter und Einrichtung · 07.12.2026 · 0.15.0
 
 - Umsetzung auf `feature/vereinfachter-ux-flow` aus `3328872292de6ea82f46e5feb5f12ede41254cae`.

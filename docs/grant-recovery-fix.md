@@ -64,7 +64,27 @@ und Erhalt einer bestehenden Auswahl beim Hinzufügen.
 Erstmaliges Anlegen verwendet einen Callback-Spy, das Aktualisieren eines
 bestehenden Profils durchläuft die tatsächliche lokale Speicherung.
 
-Die native Ausführung und das neue Installationspaket werden für den konkreten
-Quellstand in `docs/local-first-todo.md` und einem maschinenlesbaren Prüfnachweis
-dokumentiert, sobald die macOS-Prüfungen abgeschlossen sind. Ein lokaler
-Linux-Checkout kann diese nativen macOS-Prüfungen nicht ersetzen.
+Der [native Prüflauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895771)
+auf `36447d93482739c34ee4c01068498499f687aa47` bestand mit **121 Tests in 12 Suites**.
+Alle sechs neuen Recovery-Testfunktionen bestanden, einschließlich beider Fälle
+fehlender und veränderter Originale. Frischer Release-Build, paketierte stdio,
+Titelpflege über CLI/MCP, isolierter Startup-Smoke und Herkunftsprüfung bestanden.
+
+Das geprüfte Paket ist **0.15.2**, Apple Silicon, mindestens macOS 14,
+Build `macho.2dd26d1fcb5e3e6ab21b33f11b951487`. ZIP SHA-256:
+`526d3f57083835e620faf1d7d6c94a2a9da7057230eb2b893c24ab19925fe623`.
+Der heruntergeladene äußere und innere ZIP-Inhalt wurde auf CRC, Prüfsummen,
+Quellstand, Manifest sowie identische Bytes aller sechs Programme geprüft.
+[GitHub-Paket mit Nachweisen](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895771/artifacts/16256554026)
+(Artefakt bis 16.12.2026).
+
+Die [vollständige Swift-Suite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895720)
+führte 460 Tests in 68 Suites aus und meldete weiterhin **207 Issues in 11 Suites**.
+Die neue Recovery-Suite bestand auch in diesem Lauf. Die fehlgeschlagenen Suiten
+und ihre jeweiligen Issue-Zahlen entsprechen exakt dem vorigen 0.15.1-Lauf;
+der Vergleich ist keine vollständige Ursachenklärung aller alten Abweichungen.
+
+Das ad-hoc signierte Paket bleibt eine Entwicklungsvorschau. Native Sichtprüfung
+und tatsächlicher Zielchat-Nachweis auf der Kundeninstallation sind separat.
+Vollständige Daten stehen im [Prüfnachweis](quality/grant-recovery-2026-12-09/summary.json)
+und im [Entwicklungsstand](local-first-todo.md).
