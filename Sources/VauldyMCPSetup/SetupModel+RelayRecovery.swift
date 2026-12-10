@@ -36,9 +36,14 @@ extension SetupModel {
     /// A successful fresh observation replaces an earlier failure. Keeping the
     /// old error would suppress all subsequent background status refreshes.
     func acceptRelayResponse(_ response: RelayUIResponse) {
+        let previousError = relayError
         relayState = response.state
         relayRunning = response.state.running
         relayError = response.error ?? ""
+        if response.error == nil, !previousError.isEmpty, failure, message == previousError {
+            message = ""
+            failure = false
+        }
         if response.state.paired || response.state.pairID != simplePairingID {
             simplePairingCode = ""
             simplePairingID = nil

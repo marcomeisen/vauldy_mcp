@@ -163,7 +163,7 @@ struct SetupConnectionRecoveryTests {
         let before = try f.bytes(bound)
         let state = boundState(bound.connectionID, changed: true)
         let error = "Synthetic status failure; keep the saved pairing"
-        let relay = ConnectionRecoveryRelay([.init(state: state, error: error)]), model = f.model(relay)
+        let relay = ConnectionRecoveryRelay([.init(state: state, error: error), .init(state: state)]), model = f.model(relay)
         model.relayState = state
         model.activeConnectionID = bound.connectionID
 
@@ -176,6 +176,15 @@ struct SetupConnectionRecoveryTests {
         #expect(model.relayState.paired && model.relayState.profileID == bound.connectionID)
         #expect(await relay.requests.map(\.operation) == [.status])
         #expect(try f.bytes(bound) == before)
+
+        await model.refreshRelay(explicit: true)
+        #expect(model.relayError.isEmpty && model.message.isEmpty && !model.failure)
+        #expect(await relay.requests.map(\.operation) == [.status, .status])
+        // A successful connection observation must not hide an unrelated error.
+        model.message = "A separate import needs attention"
+        model.failure = true
+        model.acceptRelayResponse(.init(state: state))
+        #expect(model.failure && model.message == "A separate import needs attention")
     }
 
     @Test @MainActor func successfulExplicitStatusRefreshResumesObservationAfterAnOldGrantError() async throws {
