@@ -1,5 +1,45 @@
 # Vauldy Local-First · Entwicklungsstand
 
+## ChatGPT-Verbindung sichtbar wiederherstellen · 10.12.2026 · 0.15.3
+
+- Geprüfter Programmstand `70e8a64e7a4f546c4c487fc508aa4f9676111b98` auf
+  `feature/vereinfachter-ux-flow`. Die native Verbindungshilfe zeigt eine
+  hervorgehobene nächste Aktion und drei verständliche Schritte bis zur Frage im Chat.
+- Reproduzierbare Ursache: Die gespeicherte Geräteanmeldung konnte auf eine
+  widerrufene lokale Freigabe zeigen. Der alte Bearbeiten-Button fand das Profil
+  nicht und reagierte nicht; der Start lieferte nur den allgemeinen Zugriffsfehler.
+- Nicht verfügbare Freigaben öffnen einen Wiederherstellungsdialog. Vorhandene,
+  lediglich geänderte Freigaben bleiben über den genauen Auswahlprozess bearbeitbar.
+  Nach ausdrücklich bestätigter Trennung wird eine Ersatzfreigabe bewusst gewählt;
+  kein erneuter Dateiimport ist für eine weiterhin gültige gespeicherte Auswahl nötig.
+- Gezieltes Trennen prüft die bestätigte Profil-ID und die gesamte beobachtete
+  Geräteidentität vor Stopp, Remote-Widerruf und abschließendem lokalen Commit.
+  Eine zwischenzeitlich entstandene Anmeldung wird nicht entfernt. Ältere Agenten
+  müssen vor dieser Wiederherstellung über „Software aktualisieren“ ersetzt werden.
+- Erfolgreiche neue Status- und Grant-Antworten ersetzen alte Verbindungsfehler,
+  einschließlich der gleichlautenden allgemeinen Warnung. Unabhängige Fehlermeldungen
+  bleiben sichtbar. Normales Entfernen bereinigt nach lokalem Widerruf auch die
+  passende Geräteanmeldung; ein unvollständiger Remote-Widerruf wird benannt.
+- [Gezielter nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48487244631):
+  **177 Tests in 18 Suites bestanden**, 12,450 s. Beide neuen Recovery-Suiten sowie
+  alle vorhandenen Relay-, Schlüsselbund-, Anmelde-, Inventar-, Titel- und Privacy-Prüfungen
+  im Filter bestehen. Frischer Release-Build aller sechs Programme, reale stdio,
+  Titelpflege, isolierter App-Start und Paketnachweise bestehen ebenfalls.
+- [Gesamtsuite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48487244648):
+  **481 Tests in 70 Suites, 207 Issues in 11 Suites**, 981,942 s. Beide neuen
+  Recovery-Suiten bestehen. Die fehlgeschlagenen Suite-Namen und jeweiligen Issue-Zahlen
+  entsprechen exakt 0.15.2; keine vollständige Ursachenklärung und kein grünes Release-Gate.
+- Tatsächlich geprüftes Paket **0.15.3**, Build `macho.19c0e535d6a33f7aa6fa5fdf39c3b091`,
+  Apple Silicon ab macOS 14, 22.724.812 Bytes. ZIP SHA-256:
+  `745bddbd982abf167b5f51c05d0b2a6591c286ee4ab54b0cad8c367522527675`.
+  Heruntergeladenes Artefakt, beide ZIP-CRCs, inneres Manifest, alle sechs Programm-Hashes
+  und das Logo erneut verifiziert. Ad-hoc signierte Entwicklungsvorschau.
+- Der Nutzer führt den Test auf seinem Mac später durch. Keine produktive Installation,
+  Kopplung oder Änderung von Kundendokumenten durch den Agenten; der tatsächliche
+  Zugriff aus dem Zielchat ist noch nicht bestätigt.
+- [Umsetzung und Bedienweg](chatgpt-connection-recovery.md) ·
+  [Prüfnachweis](quality/chatgpt-connection-2026-12-10/summary.json).
+
 ## Blockierte Dokumentfreigabe wieder aufnehmen · 09.12.2026 · 0.15.2
 
 - Geprüfter Programmstand `36447d93482739c34ee4c01068498499f687aa47` auf
