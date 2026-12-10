@@ -30,13 +30,13 @@ struct RelayKeychainInteractionTests {
         .init(root: FileManager.default.temporaryDirectory.appendingPathComponent("vauldy-keychain-synthetic-" + UUID().uuidString))
     }
     @Test func onlyExplicitAuthorizationCanOpenSystemUI() {
-        for operation in [RelayUIRequest.Operation.status, .begin, .start, .disconnect, .rotate, .updateGrant, .authorize] {
+        for operation in [RelayUIRequest.Operation.status, .begin, .start, .disconnect, .rotate, .updateGrant, .cancelPendingSignIn, .authorize] {
             #expect(operation.allowsUserInteraction == (operation == .authorize))
         }
         #expect(RelayUIRequest.Operation.authorize.timeoutSeconds == 300)
         #expect(RelayUIRequest.Operation.status.timeoutSeconds == 5)
     }
-    @Test(arguments: [RelayUIRequest.Operation.status, .begin, .start, .authorize])
+    @Test(arguments: [RelayUIRequest.Operation.status, .begin, .start, .cancelPendingSignIn, .authorize])
     func denialReadsOnceAndPreservesSavedConnection(operation: RelayUIRequest.Operation) async throws {
         let persistence = try SyntheticRelayPersistence(denies: true), install = installation()
         defer { try? FileManager.default.removeItem(at: install.root) }

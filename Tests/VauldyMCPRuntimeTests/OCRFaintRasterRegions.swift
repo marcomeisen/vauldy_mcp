@@ -53,8 +53,11 @@ enum OCRFaintRasterRegions {
                 let ink = Double((top...bottom).reduce(0) { $0 + Int(pixels[$1 * w + x]) }) / Double(height)
                 contrast[x] = paper - ink
             }
-            let smoothed = (0..<w).map { x in
-                (contrast[max(0, x - 1)] + contrast[x] * 2 + contrast[min(w - 1, x + 1)]) / 4
+            let smoothed: [Double] = (0..<w).map { x -> Double in
+                let left: Double = contrast[max(0, x - 1)]
+                let middle: Double = contrast[x] * 2.0
+                let right: Double = contrast[min(w - 1, x + 1)]
+                return (left + middle + right) / 4.0
             }
             let centre = median(smoothed), noise = median(smoothed.map { abs($0 - centre) })
             let threshold = max(1.5, centre + noise * 2.5)

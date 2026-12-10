@@ -22,30 +22,26 @@ enum SetupDocumentFilter: String, CaseIterable {
 
 enum SetupDocumentName {
     static func usesFilename(_ document: VaultDocument) -> Bool {
-        document.manualTitle == nil && document.title == DocumentTitlePolicy.fallback
-            && !document.sourceName.isEmpty
+        LocalDocumentName(document).usesFilename
     }
 
     static func display(_ document: VaultDocument) -> String {
-        let title = document.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if usesFilename(document) {
-            return URL(fileURLWithPath: document.sourceName).deletingPathExtension().lastPathComponent
-        }
-        if title.isEmpty || ["Dokument", "Freigegebenes Dokument"].contains(title) {
-            return document.sourceName.isEmpty ? "Dokument" : document.sourceName
-        }
-        return title
+        LocalDocumentName(document).value
     }
 }
 
 extension SetupModel {
-    func regenerateTitle(_ document: VaultDocument) {
+    func regenerateTitle(_ document: VaultDocument, replaceManualTitle: Bool = false) {
         guard !busy, !importing, isLocalVault else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
-                let updated = try await LocalBaseAnalysisService(store: localStore).regenerateTitle(documentID: document.id)
+                var updated = try await LocalBaseAnalysisService(store: localStore).regenerateTitle(documentID: document.id)
+                if replaceManualTitle {
+                    guard updated.manualTitle == document.manualTitle else { throw LocalImportError.staleAttempt }
+                    updated = try await localStore.saveManualTitle(nil, expected: updated)
+                }
                 if let index = documents.firstIndex(where: { $0.id == document.id }) { documents[index] = updated }
                 failure = false
                 message = updated.manualTitle == nil ? "Titel neu bestimmt. Belegzeilen und Chatbot-Freigaben bleiben erhalten." : "Automatischer Titel neu bestimmt. Deine eigene Bezeichnung bleibt erhalten."
@@ -82,7 +78,7 @@ extension SetupModel {
     var filteredDocuments: [VaultDocument] {
         documents.filter { document in
             guard shownImportDocumentIDs?.contains(document.id) ?? true else { return false }
-            let matches = documentSearch.isEmpty || document.title.localizedCaseInsensitiveContains(documentSearch) || document.sourceName.localizedCaseInsensitiveContains(documentSearch)
+            let matches = documentSearch.isEmpty || documentDisplayName(document).localizedCaseInsensitiveContains(documentSearch) || document.sourceName.localizedCaseInsensitiveContains(documentSearch)
             guard matches else { return false }
             switch documentFilter {
             case .all: return true
@@ -251,10 +247,11 @@ extension SetupModel {
         guard !busy else { return }
         editing = nil; selected = []; acknowledged = false; configuration = nil
         registrationMessage = ""; connectionName = ""; setupStep = 0
+        inventoryWorkflow = nil; setupImportedDocumentIDs = []
+        selectDocumentsOnSetupAppear = documents.isEmpty
         shownImportDocumentIDs = nil; documentFilter = .all; documentSearch = ""
         clientSelection = "oauth-chatgpt"
         showingSetup = true; failure = false; message = ""
-        if documents.isEmpty { openLocalStore() }
     }
 
     func setAccess(_ enabled: Bool, profile: MCPAccessProfile) {
@@ -276,6 +273,7 @@ extension SetupModel {
         guard !busy, !accessChanges.contains(profile.connectionID) else { return }
         accessChanges.insert(profile.connectionID)
         let installer = installation, registrar = registration
+        let removesRelayGrant = usesChatGPTRelay(profile)
         Task {
             defer { accessChanges.remove(profile.connectionID) }
             do {
@@ -294,6 +292,27 @@ extension SetupModel {
                 message = "Verbindung gelöscht und Zugriff gesperrt. Deine Dokumente bleiben erhalten."
                 if clientCleanupIncomplete { message += " Ein Eintrag im Chatbot konnte nicht automatisch entfernt werden. Bitte dort prüfen." }
                 failure = clientCleanupIncomplete
+                // Removing a native grant used to leave the ChatGPT device
+                // login pointing at its revoked profile forever. Revoke local
+                // access first, then clean up only that exact saved login.
+                if removesRelayGrant { do {
+                    let status = try await requestRelay(.init(.status))
+                    acceptRelayResponse(status)
+                    if status.error == nil, status.state.profileID == profile.connectionID,
+                       status.state.paired || status.state.pairID != nil {
+                        guard status.state.supportsScopedDisconnect else {
+                            throw InventoryWorkflowProblem(message: "Aktualisiere die Vauldy-Software, um die gespeicherte Anmeldung gezielt zu trennen.")
+                        }
+                        let disconnected = try await requestRelay(.init(.disconnect, profileID: profile.connectionID))
+                        acceptRelayResponse(disconnected)
+                        if let error = disconnected.error { throw InventoryWorkflowProblem(message: error) }
+                    } else if status.state.keychainNeedsApproval || status.error != nil {
+                        throw InventoryWorkflowProblem(message: status.error ?? "Die gespeicherte Anmeldung benötigt eine Mac-Freigabe.")
+                    }
+                } catch {
+                    message += " Die gespeicherte ChatGPT-Anmeldung konnte noch nicht getrennt werden. Öffne die ChatGPT-Verbindung, um sie zu prüfen."
+                    failure = true
+                } }
             } catch { showError((error as? LocalizedError)?.errorDescription ?? "Die Verbindung konnte nicht entfernt werden. Bitte neu laden.") }
             await refreshManagement()
         }
@@ -315,9 +334,10 @@ extension SetupModel {
     }
 
     func installationWizardDismissed() {
-        guard connectAfterInstallation else { return }
+        guard connectAfterInstallation else { exampleAfterInstallation = false; return }
         connectAfterInstallation = false
         newConnection()
+        if exampleAfterInstallation { exampleAfterInstallation = false; selectDocumentsOnSetupAppear = false; useExample() }
     }
 
     private func activateBundledSoftware(rollback: Bool = false) async throws -> String {
@@ -348,6 +368,7 @@ extension SetupModel {
             } catch { showError((error as? LocalizedError)?.errorDescription ?? "Die Software konnte nicht gewechselt werden.") }
             busy = false
             await refreshManagement()
+            await refreshRelay(explicit: true)
         }
     }
 
@@ -369,7 +390,14 @@ extension SetupModel {
         }
         workflow.step = 1
         inventoryWorkflow = workflow
-        workflow.reportOnly()
+        setupStep = 1
+        workflow.run("Deine Dokumentauswahl wird vorbereitet …") { [weak self, weak workflow] in
+            guard let self, let workflow else { return }
+            try await workflow.makeReport()
+            // Only documents deliberately imported in this setup are proposed.
+            // This changes checkboxes, not the grant; exact native consent is still required.
+            workflow.selected.formUnion(self.setupImportedDocumentIDs.intersection(workflow.visibleNewEligibleIDs))
+        }
     }
 
     func finishSetup(profile: MCPAccessProfile, digest: String) async throws {
@@ -390,6 +418,11 @@ extension SetupModel {
         }.value
         await restartStatusMenu()
         activeConnectionID = profile.connectionID; editing = profile
+        if clientSelection == "oauth-chatgpt" {
+            // Routing metadata only; the saved native grant remains authoritative.
+            try? uiFlowPreferences.markChatGPTRelay(profileID: profile.connectionID)
+            relayProfileID = profile.connectionID
+        }
         if profile.connectionKind == .oauth {
             configuration = nil
             registrationMessage = "Freigabe gespeichert. Schließe jetzt die Anmeldung für diese Verbindung ab."
@@ -399,7 +432,10 @@ extension SetupModel {
                 registrationMessage = "Im Chatbot eingetragen. Stelle jetzt eine Frage zu einem freigegebenen Dokument."
             } catch { registrationMessage = "Freigabe gespeichert. Der Eintrag im Chatbot benötigt deine Hilfe unter Verbindungen." }
         } else { registrationMessage = "Freigabe gespeichert. Übertrage die Konfiguration in deinen Chatbot." }
-        setupStep = 2; software = nil
+        // The embedded grant view shows the saved selection before its explicit
+        // Continue action advances to sign-in. Do not dismiss it during commit.
+        if !showingSetup { setupStep = 2 }
+        software = nil
         await refreshManagement(checkBindings: true)
         refreshLocalChoices()
         if profile.connectionKind != .oauth { checkConnection(profile, present: false) }

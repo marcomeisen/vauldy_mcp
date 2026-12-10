@@ -1,5 +1,172 @@
 # Vauldy Local-First · Entwicklungsstand
 
+## ChatGPT-Verbindung sichtbar wiederherstellen · 10.12.2026 · 0.15.3
+
+- Geprüfter Programmstand `70e8a64e7a4f546c4c487fc508aa4f9676111b98` auf
+  `feature/vereinfachter-ux-flow`. Die native Verbindungshilfe zeigt eine
+  hervorgehobene nächste Aktion und drei verständliche Schritte bis zur Frage im Chat.
+- Reproduzierbare Ursache: Die gespeicherte Geräteanmeldung konnte auf eine
+  widerrufene lokale Freigabe zeigen. Der alte Bearbeiten-Button fand das Profil
+  nicht und reagierte nicht; der Start lieferte nur den allgemeinen Zugriffsfehler.
+- Nicht verfügbare Freigaben öffnen einen Wiederherstellungsdialog. Vorhandene,
+  lediglich geänderte Freigaben bleiben über den genauen Auswahlprozess bearbeitbar.
+  Nach ausdrücklich bestätigter Trennung wird eine Ersatzfreigabe bewusst gewählt;
+  kein erneuter Dateiimport ist für eine weiterhin gültige gespeicherte Auswahl nötig.
+- Gezieltes Trennen prüft die bestätigte Profil-ID und die gesamte beobachtete
+  Geräteidentität vor Stopp, Remote-Widerruf und abschließendem lokalen Commit.
+  Eine zwischenzeitlich entstandene Anmeldung wird nicht entfernt. Ältere Agenten
+  müssen vor dieser Wiederherstellung über „Software aktualisieren“ ersetzt werden.
+- Erfolgreiche neue Status- und Grant-Antworten ersetzen alte Verbindungsfehler,
+  einschließlich der gleichlautenden allgemeinen Warnung. Unabhängige Fehlermeldungen
+  bleiben sichtbar. Normales Entfernen bereinigt nach lokalem Widerruf auch die
+  passende Geräteanmeldung; ein unvollständiger Remote-Widerruf wird benannt.
+- [Gezielter nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48487244631):
+  **177 Tests in 18 Suites bestanden**, 12,450 s. Beide neuen Recovery-Suiten sowie
+  alle vorhandenen Relay-, Schlüsselbund-, Anmelde-, Inventar-, Titel- und Privacy-Prüfungen
+  im Filter bestehen. Frischer Release-Build aller sechs Programme, reale stdio,
+  Titelpflege, isolierter App-Start und Paketnachweise bestehen ebenfalls.
+- [Gesamtsuite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48487244648):
+  **481 Tests in 70 Suites, 207 Issues in 11 Suites**, 981,942 s. Beide neuen
+  Recovery-Suiten bestehen. Die fehlgeschlagenen Suite-Namen und jeweiligen Issue-Zahlen
+  entsprechen exakt 0.15.2; keine vollständige Ursachenklärung und kein grünes Release-Gate.
+- Tatsächlich geprüftes Paket **0.15.3**, Build `macho.19c0e535d6a33f7aa6fa5fdf39c3b091`,
+  Apple Silicon ab macOS 14, 22.724.812 Bytes. ZIP SHA-256:
+  `745bddbd982abf167b5f51c05d0b2a6591c286ee4ab54b0cad8c367522527675`.
+  Heruntergeladenes Artefakt, beide ZIP-CRCs, inneres Manifest, alle sechs Programm-Hashes
+  und das Logo erneut verifiziert. Ad-hoc signierte Entwicklungsvorschau.
+- Der Nutzer führt den Test auf seinem Mac später durch. Keine produktive Installation,
+  Kopplung oder Änderung von Kundendokumenten durch den Agenten; der tatsächliche
+  Zugriff aus dem Zielchat ist noch nicht bestätigt.
+- [Umsetzung und Bedienweg](chatgpt-connection-recovery.md) ·
+  [Prüfnachweis](quality/chatgpt-connection-2026-12-10/summary.json).
+
+## Blockierte Dokumentfreigabe wieder aufnehmen · 09.12.2026 · 0.15.2
+
+- Geprüfter Programmstand `36447d93482739c34ee4c01068498499f687aa47` auf
+  `feature/vereinfachter-ux-flow`. Die Änderung enthält Graphit, V-Logo und die
+  Titelkorrekturen aus 0.15.1; der Produktname bleibt Vauldy.
+- Ursache: Nach einer fehlgeschlagenen abschließenden Originalprüfung blieb der
+  alte Übersichtsbericht sichtbar. „Erneut prüfen“ konnte denselben ungeprüften
+  Cache laden. Ein einziges nicht freigabefähiges Dokument blockierte damit die
+  vollständige Auswahl ohne einen konkreten, nutzbaren Fehlerhinweis.
+- Aktuelle Prüfbefunde werden in die vollständige Anzeige übernommen. Betroffene
+  Dokumente, fehlender Zugriff und veränderte Originale werden konkret benannt.
+  Zustimmung wird zurückgesetzt; die Auswahl bleibt erhalten. Originalzugriff
+  kann repariert oder die blockierte Teilmenge ausdrücklich abgewählt werden.
+- Explizites erneutes Prüfen verifiziert ausgewählte neue Originale und bekannte
+  negative Befunde. Reparierte, bereits abgewählte Dokumente werden wieder
+  auswählbar, ohne automatisch ausgewählt oder freigegeben zu werden. Die eigentliche
+  Bestätigung verwendet weiter nur den frischen Bericht für exakt neu bestätigte IDs.
+  Runtime-Validierungsregeln, bestehende Freigaben und Originalbytes bleiben erhalten.
+- [Gezielter nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895771):
+  **121 Tests in 12 Suites bestanden**, darunter sechs neue Recovery-Testfunktionen
+  mit beiden Originalfehlerfällen. Frischer Release-Build aller sechs Programme,
+  reale paketierte stdio, Titelpflege, isolierter Startup-Smoke und Paketnachweise
+  bestanden. macOS 15.8.2 ARM64, Xcode 26.3, Apple Swift 6.2.4.
+- [Gesamtsuite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895720):
+  **460 Tests in 68 Suites, 207 Issues in 11 Suites**, 948,670 s. Die Recovery-Suite
+  besteht auch dort. Fehlgeschlagene Suiten und jeweilige Issue-Zahlen entsprechen
+  dem vorigen 0.15.1-Lauf; kein vollständiger Ursachenbeweis und kein grüner Release-Gate.
+- Tatsächlich geprüftes Paket **0.15.2**, Build `macho.2dd26d1fcb5e3e6ab21b33f11b951487`;
+  ZIP SHA-256 `526d3f57083835e620faf1d7d6c94a2a9da7057230eb2b893c24ab19925fe623`,
+  22.658.239 Bytes. Heruntergeladenes Artefakt, enthaltenes Installations-ZIP,
+  Manifest und alle sechs Programme gegen die CI-Prüfnachweise verifiziert.
+  Ad-hoc signierte Entwicklungsvorschau für Apple Silicon ab macOS 14.
+- Der ausdrücklich benannte hiesige Arbeitsordner ist bereinigt: zwei alte ZIPs
+  und drei temporäre Arbeitsdateien entfernt, zusammen 67.829.229 Bytes. Aktuelles
+  Paket und Projektquellen bleiben erhalten.
+- [Umsetzung](grant-recovery-fix.md) und
+  [maschinenlesbarer Prüfnachweis](quality/grant-recovery-2026-12-09/summary.json).
+  Reale Kundendokumente wurden nicht inspiziert; der Mac war beim Statusabruf
+  nicht verbunden. Keine produktive Installation, Profiländerung oder Veröffentlichung
+  durch den Agenten. Native Sichtprüfung und tatsächliche Zielchat-Nutzung stehen aus.
+
+## Graphit, reduziertes Logo und Dokumenttitel · 08.12.2026 · 0.15.1
+
+- Umsetzung auf `feature/vereinfachter-ux-flow`, geprüfter Programmstand
+  `a34200aab86490de3a08d12377430685ab82004b`. Graphit ersetzt grüne Akzente;
+  ein reduziertes V-Zeichen erscheint in Einrichtung, Finder und Dock.
+- Automatische Titel lassen fehlende Aussteller aus. Die native Anzeige bereinigt
+  alte Platzhalter und nutzt aktuelle gespeicherte Analysebelege. Originaldateinamen
+  mit und ohne Endung sind als alte automatische Fallbacks erkennbar. Eigene Titel
+  bleiben vorrangig; ohne Beleg bleibt ein ausdrücklich gekennzeichneter Dateiname.
+- [Gezielter nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48171630000):
+  115 Tests in 11 Suites bestanden; frischer Release-Build aller sechs Programme,
+  paketierte stdio, Titelpflege über CLI/MCP, isolierter Startup-Smoke sowie
+  Paket-/Icon-Herkunft bestanden. macOS 15.8.2 ARM64, Xcode 26.3, Apple Swift 6.2.4.
+- Geprüftes ad-hoc Paket **0.15.1**, Build `macho.9c55d56496c73ff883d6ab3bfd04c31e`;
+  ZIP SHA-256 `24340df55d864bc87351001628278bad003c96b605d48fcdfd4537c2f5635849`.
+- [Gesamtsuite](https://github.com/marcomeisen/vauldy_mcp/actions/runs/48171629612):
+  454 Tests in 67 Suites, 207 Issues in 11 Suites. Dieselben fehlgeschlagenen
+  Suiten und jeweiligen Issue-Zahlen wie im vorherigen UX-Lauf; kein vollständiger
+  Ursachenbeweis. Vor Veröffentlichung bleibt die vollständige Regression offen.
+- Details: [Graphit und Titelursachen](graphit-title-fix.md). Der reale Vauldy-Mac
+  war nicht verbunden; einzelne Kundendokumente wurden nicht inspiziert. Native
+  Sichtprüfung und echter synthetischer Zielchat-Nachweis stehen weiter aus.
+
+## Vereinfachter Begleiter und Einrichtung · 07.12.2026 · 0.15.0
+
+- Umsetzung auf `feature/vereinfachter-ux-flow` aus `3328872292de6ea82f46e5feb5f12ede41254cae`.
+  Die Referenzperson steht für einfache Bedienung; vorhandene Tastatur-, Fokus-, Kontrast-
+  und VoiceOver-Unterstützung bleibt erhalten. Der native Begleiter bleibt bei Übersicht
+  und Dokumenten; Verbindungen, Freigaben, Ordner und Diagnose sind über Einstellungen erreichbar.
+- Ein zusammenhängender Ablauf führt durch Dokumente, genaue Freigabe und ChatGPT-Anmeldung.
+  Datei- und einmaliger Ordnerimport teilen sich einen Auswahldialog. Einzeldateien bleiben
+  verwaltete Kopien, Ordnerdateien schreibgeschützte Originalverweise. Überwachung bleibt
+  eine eigene bewusste Aktion. Ausdrücklich importierte geeignete Dokumente werden als
+  Auswahl vorgeschlagen; dadurch entsteht keine Freigabe. Qualitätsprüfung, genaue IDs,
+  Originalnachweis, Profilrevision und Cloud-Zustimmung bleiben verbindlich.
+- Der erste Nutzen ist eine konkrete Frage im vorhandenen Chatbot. Die App besitzt keinen
+  eigenen Chat. Verbindungseinstellung, laufender Dienst und lokale Diagnose werden nicht
+  als erfolgreiche Antwort im Zielchat bezeichnet. Die MCP-Anleitung fordert verständliche
+  Antworten mit belegten Titeln und physischen Seiten, ohne erfundene Original-Links.
+- Tagesnutzung: neue Dokumente hinzufügen, wiederfinden, Original öffnen und bestehende
+  Freigabe bearbeiten. Technische Kennungen und optionale Analysedetails sind eingeklappt.
+  Neue Importe erzeugen weder weitere Profile noch automatische Freigabeerweiterungen.
+- Wiederaufnahme verwendet die gespeicherte Profil-ID. Ein neuer nativer UI-Eintrag merkt
+  die ausdrücklich gewählte ChatGPT-Verbindungsart unabhängig vom frei wählbaren Namen;
+  er ist keine Autorisierung. Ein abgelaufener Anmeldeversuch wird nur bei unveränderter,
+  noch nicht abgeschlossener Pairing-ID atomar verworfen. Ein inzwischen erfolgreicher
+  Login und andere Versuche bleiben erhalten. Bestätigungscodes bleiben im Arbeitsspeicher
+  an den jeweiligen Versuch gebunden.
+- Neue Tests decken Zustandsableitung, Pause, Diagnosegrenzen, isolierte Importe ohne
+  Freigabeänderung, native UI-Zuordnung und konkurrierende Anmeldeabschlüsse ab.
+  Alle vier neuen Suites sowie bestehende Tests für Freigaben, MCP-Zugriffsgrenzen und
+  ausdrückliche Schlüsselbundautorisierung sind im nativen Gesamtlauf bestanden.
+  Lokaler `git diff --check` ist ohne Befund.
+- [Vollständiger nativer Lauf](https://github.com/marcomeisen/vauldy_mcp/actions/runs/47771857660)
+  auf macOS 15.8.2/ARM64, Xcode 26.3, Swift 6.2.4 gegen `1a39e869`:
+  alle Produkte kompiliert; 437 Tests in 67 Suites vollständig ausgeführt, insgesamt
+  **207 Issues in 11 bestehenden OCR-, Basisanalyse- und Privacy-Suites**. Der Lauf ist
+  fehlgeschlagen und bleibt ein offener Release-Gate. Issues sind einzelne gemeldete
+  Abweichungen, keine Anzahl fehlgeschlagener Tests. Keine Erwartungen oder Schwellen
+  wurden abgesenkt. Die nötigen Compilerkorrekturen beschränken sich auf unveränderte
+  `@main`-Dateien unter neuen Dateinamen und zwei gleichwertig aufgeteilte Ausdrücke.
+- Der [getrennte Baselinevergleich](https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738)
+  reproduziert **22 Issues in 9 Tests / 3 Suites** am Ausgangsstand `3328872292` auf
+  derselben Toolchain: `IdentifierPrivacyCompletionTests`, `PrivacyOutputGoldenTests`
+  und `OCRSourcePunctuationTests`. Teststellen, Häufigkeiten und die jeweiligen
+  Fehlermeldungszeilen stimmen mit dem Volltest überein. Dafür wurden ausschließlich
+  die beschriebenen Compileranpassungen angewendet; die Erwartungen blieben unverändert.
+  Dies ist kein vollständiger Vergleich der übrigen 185 Issues und kein bestandener Release-Gate.
+- [Ad-hoc Vorschaupaket](https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738/artifacts/16040757292)
+  aus frischem Release-Build `9bc26a574a` vollständig erstellt und geprüft: Version
+  **0.15.0**, ARM64, mindestens macOS 14, Build `macho.26d38e7e1cd631fbae54a081ef1a392f`.
+  Alle sechs Paketprogramme enthalten denselben Produktstand. Paketierer, reale stdio-
+  Kommunikation, isolierter nativer Startup-Smoke und Herkunftsprüfung bestanden.
+  Beim Start blieben Snapshot, Konfiguration und Original unverändert; kein angehaltener
+  Importworker wurde gestartet. Diese Prüfung ist keine visuelle Abnahme.
+- ZIP `Vauldy-UX-Preview.zip`, 22.248.823 Bytes, SHA-256
+  `ad63e9e78b29c55420e50fdc0eef48cfe21216298dc26a7ed8aa0b9e8b13fb73`.
+  Prüfsummen des heruntergeladenen Artefakts und des enthaltenen Pakets sind verifiziert.
+  Downloadartefakt bis 14.12.2026 verfügbar; Manifest und `verification.json` benennen den
+  offenen Vollregressionsstatus ausdrücklich. Keine produktive Installation,
+  Relay-Veröffentlichung oder Änderung bestehender Dokumente/Freigaben.
+- Vollständige Kennungen, Ergebnisse und Grenzen: [Prüfnachweis](quality/ux-flow-2026-12-07/summary.json).
+- Offen bis zur Abnahme: native Sichtprüfung aller Screens auf dem Mac und reale erste
+  Frage über einen gesonderten synthetischen Zielchat. Ein CI-Build ersetzt diese Nachweise
+  nicht; das Testpaket ist keine notarisiert freigegebene Kundenversion.
+
 ## Dokumentfreigabe, Claude und Ordnerzugriff · 21.11.2026
 
 - Die neue Bestätigung bindet Originalnachweise an die Versionen der neu gewählten Dokumente. Lokale Verbindungen und Relay prüfen die Auswahl beim Speichern. Bestehende Profilrevisionen und ausdrückliche Zustimmung bleiben Teil der Prüfung.

@@ -16,8 +16,15 @@ final class SetupModel: ObservableObject {
     @Published var relayRunning = false
     @Published var relayError = ""
     @Published var relayAuthorizing = false
+    @Published var showingRelayRecovery = false
     var relayRefreshing = false
     var relayAuthorizationTask: Task<Void, Never>?
+    var relayActionTask: Task<Void, Never>?
+    var inventoryPresentationTask: Task<Void, Never>?
+    var relayRecoveryContinuation: SetupRelayRecoveryContinuation?
+    var relayRecoveryAfterSetup = false
+    let requestRelay: @Sendable (RelayUIRequest) async throws -> RelayUIResponse
+    private let executableOverride: URL?
     @Published var oauthConfiguration: OAuthConfiguration?
     @Published var oauthOrigin = ""
     @Published var oauthPort = "48731"
@@ -40,6 +47,12 @@ final class SetupModel: ObservableObject {
     var connectAfterInstallation = false
     @Published var showingSetup = false
     @Published var setupStep = 0
+    @Published var simplePairingCode = ""
+    @Published var simplePairingID: String?
+    var selectDocumentsOnSetupAppear = false
+    var uiFlowPreferences: SetupFlowPreferences
+    var exampleAfterInstallation = false
+    var setupImportedDocumentIDs: Set<UUID> = []
     @Published var resumeCandidate: MCPAccessProfile?
     @Published var removalCandidate: MCPAccessProfile?
     @Published var diagnosisProfile: MCPAccessProfile?
@@ -100,25 +113,42 @@ final class SetupModel: ObservableObject {
     var localStore: LocalDocumentStore { LocalDocumentStore(root: installation.root.appendingPathComponent("vault", isDirectory: true)) }
 
     var activeConnection: MCPAccessProfile? { connections.first { $0.connectionID == activeConnectionID } }
-    var localExecutable: URL? { Bundle.main.resourceURL?.appendingPathComponent("vauldy-local") }
+    var localExecutable: URL? { executableOverride ?? Bundle.main.resourceURL?.appendingPathComponent("vauldy-local") }
     var bundledBinary: URL? { Bundle.main.resourceURL?.appendingPathComponent("vauldy-mcp") }
     var bundledStatusApp: URL? { Bundle.main.resourceURL?.appendingPathComponent(MCPStatusApp.bundleName) }
     let installation: MCPInstallation
 
-    init() {
+    convenience init() {
         // Explicit developer/UI verification destination; never infer it from the user's archive.
         let args = CommandLine.arguments
+        let destination: MCPInstallation
         if let index = args.firstIndex(of: "--setup-root"), index + 1 < args.count, args[index + 1].hasPrefix("/") {
             let root = URL(fileURLWithPath: args[index + 1])
-            installation = MCPInstallation(root: root)
-            registration = MCPClientRegistration(home: root.appendingPathComponent("test-client-home"))
-        } else { installation = MCPInstallation(); registration = MCPClientRegistration() }
+            destination = MCPInstallation(root: root)
+        } else { destination = MCPInstallation() }
+        self.init(installation: destination, relayRequest: { request in
+            try await RelayUIControl(installation: destination).request(request)
+        }, executable: nil, automaticMonitoring: true)
+    }
+
+    /// An isolated dependency boundary for native routing tests. Merely creating
+    /// this model does not launch a menu, relay, monitor, importer or OCR worker.
+    init(installation: MCPInstallation,
+         relayRequest: @escaping @Sendable (RelayUIRequest) async throws -> RelayUIResponse,
+         executable: URL?, automaticMonitoring: Bool = false) {
+        self.installation = installation
+        requestRelay = relayRequest
+        executableOverride = executable
+        registration = automaticMonitoring && !CommandLine.arguments.contains("--setup-root")
+            ? MCPClientRegistration()
+            : MCPClientRegistration(home: installation.root.appendingPathComponent("test-client-home"))
+        uiFlowPreferences = SetupFlowPreferences(root: installation.root)
         localSnapshotURL = localStore.snapshotURL
         refreshConnections()
-        if FileManager.default.isExecutableFile(atPath: installation.binaryURL.path) {
+        if automaticMonitoring, FileManager.default.isExecutableFile(atPath: installation.binaryURL.path) {
             showStatusMenu()
         }
-        startMonitoring()
+        if automaticMonitoring { startMonitoring() }
     }
     func refreshConnections() {
         do {
@@ -302,10 +332,17 @@ final class SetupModel: ObservableObject {
             var report = SetupImportReport(isRetry: isRetry)
             do {
                 let batch: LocalFolderImportBatch?
-                if let folderRecursive { batch = try await service.folderImportBatch(urls, recursive: folderRecursive) }
+                let folders = folderRecursive == nil ? [] : urls.filter {
+                    (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+                }
+                let directFiles = urls.filter { !folders.contains($0) }
+                if let folderRecursive, !folders.isEmpty { batch = try await service.folderImportBatch(folders, recursive: folderRecursive) }
                 else { batch = nil }
                 defer { batch?.close() }
-                let files = batch?.files ?? urls
+                // A single picker may contain files and folders. The selection
+                // keeps their original storage semantics and removes overlap.
+                let selection = SetupImportSelection(directFiles: directFiles, folderFiles: batch?.files ?? [])
+                let files = selection.files
                 let total = isRetry ? retryIDs.count : files.count
                 report.items += (batch?.unsupportedFiles ?? []).map {
                     .init(name: $0.lastPathComponent, result: .skipped, detail: "Dateityp wird nicht unterstützt.")
@@ -332,7 +369,7 @@ final class SetupModel: ObservableObject {
                         let outcome: LocalImportOutcome
                         if isRetry { outcome = try await service.retry(documentID: retryIDs[index], fresh: true, progress: updates) }
                         else {
-                            outcome = try await service.importFile(files[index], storage: batch == nil ? .managedCopy : .referenced,
+                            outcome = try await service.importFile(files[index], storage: selection.storage(for: files[index]),
                                                                    onStored: { [weak self] ids in
                             await self?.updateStoredImport(ids)
                         }, progress: updates)
@@ -365,6 +402,7 @@ final class SetupModel: ObservableObject {
             catch { showError((error as? LocalStoreCapacityError)?.errorDescription ?? (error as? LocalImportError)?.errorDescription ?? "Der Bestand konnte nicht neu geladen werden.") }
             if isRetry { ocrSelected.subtract(report.items.compactMap(\.documentID)) }
             report.addedDocumentIDs = addedDuringImport
+            if showingSetup && !isRetry { setupImportedDocumentIDs.formUnion(addedDuringImport) }
             importReport = report
             retryingOCR = false
             importTotal = nil; importing = false; importTask = nil; importCancelling = false
@@ -418,7 +456,7 @@ final class SetupModel: ObservableObject {
             do {
                 let loaded = try await Task.detached { try LocalVaultSnapshotSource(fileURL: url).loadDocuments() }.value
                 guard generation == loadGeneration else { return }
-                documents = loaded.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+                documents = LocalDocumentName.sorted(loaded)
                 vaultURL = url
                 editing = profile
                 selected = profile?.allowedDocumentIDs.intersection(Set(loaded.map(\.id))) ?? []

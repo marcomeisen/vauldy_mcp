@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-09",
+  "iteration": "grant-recovery",
+  "branch": "feature/vereinfachter-ux-flow",
+  "testedSourceCommit": "36447d93482739c34ee4c01068498499f687aa47",
+  "toolchain": {
+    "macOS": "15.8.2",
+    "macOSBuild": "24H232",
+    "architecture": "arm64",
+    "xcode": "26.3",
+    "xcodeBuild": "17C529",
+    "appleSwift": "6.2.4",
+    "deploymentTarget": "14.0"
+  },
+  "targeted": {
+    "status": "passed",
+    "tests": 121,
+    "suites": 12,
+    "seconds": 8.368,
+    "runID": 48246895771,
+    "jobID": 148107507070,
+    "url": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895771"
+  },
+  "grantRecovery": {
+    "status": "passed",
+    "testFunctions": 6,
+    "parameterizedOriginalFailureCases": [
+      "unavailable",
+      "changed"
+    ],
+    "seconds": 0.547
+  },
+  "packagedChecks": {
+    "freshReleaseBuild": "passed",
+    "realStdio": "passed",
+    "titleMaintenanceCLIAndMCP": "passed",
+    "isolatedNativeStartup": "passed",
+    "packageIconAndZIPProvenance": "passed"
+  },
+  "completeSwiftSuite": {
+    "status": "failed",
+    "runID": 48246895720,
+    "jobID": 148107506867,
+    "url": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895720",
+    "tests": 460,
+    "suites": 68,
+    "seconds": 948.67,
+    "issues": 207,
+    "failedSuites": [
+      {
+        "suite": "Base analysis through original import and MCP",
+        "issues": 27
+      },
+      {
+        "suite": "Complete identifier protection",
+        "issues": 1
+      },
+      {
+        "suite": "Consistent uncertain line assessment",
+        "issues": 1
+      },
+      {
+        "suite": "Faint raster recovery on frozen v14 corpus",
+        "issues": 36
+      },
+      {
+        "suite": "Source-bound identifiers, table values and units",
+        "issues": 18
+      },
+      {
+        "suite": "Marked OCR region recovery",
+        "issues": 2
+      },
+      {
+        "suite": "Source-bound numeric punctuation and raised metre units",
+        "issues": 72
+      },
+      {
+        "suite": "Frozen OCR improvement and zero prior-field loss",
+        "issues": 3
+      },
+      {
+        "suite": "Source-confirmed decimal punctuation",
+        "issues": 16
+      },
+      {
+        "suite": "Targeted native OCR retry",
+        "issues": 26
+      },
+      {
+        "suite": "Privacy output golden",
+        "issues": 5
+      }
+    ],
+    "grantRecoverySuite": "passed"
+  },
+  "package": {
+    "archive": "Vauldy-Graphit-Preview.zip",
+    "archiveSHA256": "526d3f57083835e620faf1d7d6c94a2a9da7057230eb2b893c24ab19925fe623",
+    "bundledPNGMatchesSource": true,
+    "generatedICNSSHA256": "6cfa8315df104706d4b9a7d3a1485c1a4700999938da92080aa025dc9e615fd4",
+    "packageLockSHA256": "8bf982080fd53dce82960cf25590844d54fbdd129b78057d7e61bc83aaaf8e1a",
+    "productVersion": "0.15.2",
+    "products": {
+      "vauldy-local": {
+        "sha256": "d1d7a6a60e6671531b1521b0d6fcd412736a0cab86b72ea4477444ca4c30cf80",
+        "version": "vauldy-local 0.15.2"
+      },
+      "vauldy-mcp": {
+        "sha256": "095199504a719d48b8764b0d570fa77e10b622ed9e9ed28234630291c3af8c4a",
+        "version": "vauldy-mcp 0.15.2"
+      },
+      "vauldy-mcp-http": {
+        "sha256": "808fa28b85412c1afc4dcb78ae730c455141ceec30d30cd5abe9ed621817f7cd",
+        "version": "vauldy-mcp-http 0.15.2"
+      },
+      "vauldy-mcp-setup": {
+        "sha256": "6d75f837621a387e563682c1cc4655f243ea6dee96da92630cd93a0f5a6e417f",
+        "version": "vauldy-mcp-setup 0.15.2"
+      },
+      "vauldy-mcp-status": {
+        "sha256": "344f4b4d3dc71c528e4ee184aa7049e7c065596beb0d01bc3b1cc083b647b716",
+        "version": "vauldy-mcp-status 0.15.2"
+      },
+      "vauldy-relay": {
+        "sha256": "9e326794a0f7bb1e1de2f55a2628827ec1c8e3721c35d1a303f15a3af9faae78",
+        "version": "vauldy-relay 0.15.2"
+      }
+    },
+    "serverBuildID": "macho.2dd26d1fcb5e3e6ab21b33f11b951487",
+    "sourceCommit": "36447d93482739c34ee4c01068498499f687aa47",
+    "sourceIconPNGSHA256": "2f03950d2ecaf64ca754b672072ff0ff3077c1ef91545dc9c970cbc8b36f9ae0",
+    "testedProgramsMatchArchive": true,
+    "artifactID": 16256554026,
+    "artifactURL": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/48246895771/artifacts/16256554026",
+    "artifactSizeBytes": 22664159,
+    "artifactDigest": "sha256:a2498cb3f61a2ac776c3a1e97e9a2777206d36b9eb1bf203a07169aaa107e739",
+    "artifactExpiresAt": "2026-12-16T07:01:20Z",
+    "deliveredFilename": "Vauldy-MCP-0.15.2-macOS-arm64.zip",
+    "deliveredSizeBytes": 22658239,
+    "signing": "ad-hoc",
+    "notarized": false,
+    "releaseStatus": "development preview",
+    "downloadReverifiedLocally": true,
+    "downloadChecks": [
+      "outer size and SHA-256",
+      "outer and inner ZIP CRC",
+      "source commit and product version",
+      "inner ZIP SHA-256",
+      "manifest and six packaged program hashes"
+    ]
+  },
+  "realMacVerification": {
+    "status": "awaiting-user-installation",
+    "lastObservedConnection": "not connected",
+    "actualUserDocumentsInspected": false
+  },
+  "limitations": [
+    "Native model regression and isolated startup do not constitute a visual acceptance of all screens.",
+    "No live synthetic target-chat first-answer verification in this iteration.",
+    "No productive installation, profile change, pairing, or relay publication performed by the agent."
+  ],
+  "comparisonWithPreviousGraphitRun": {
+    "sourceCommit": "a34200aab86490de3a08d12377430685ab82004b",
+    "runID": 48171629612,
+    "sameFailedSuiteNamesAndPerSuiteIssueCounts": true,
+    "scope": "Comparison of suite names and per-suite issue counts, not a complete causal or original-base analysis."
+  },
+  "workspaceCleanup": {
+    "status": "completed",
+    "obsoleteArchivesRemoved": 2,
+    "temporaryFilesRemoved": 3,
+    "removedBytes": 67829229,
+    "currentInstallZIPPreserved": true
+  }
+}

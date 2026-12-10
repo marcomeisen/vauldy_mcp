@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-07",
+  "repository": "marcomeisen/vauldy_mcp",
+  "branch": "feature/vereinfachter-ux-flow",
+  "baseCommit": "3328872292de6ea82f46e5feb5f12ede41254cae",
+  "productVersion": "0.15.0",
+  "releaseStatus": "preview-only-full-regression-failed",
+  "fullSuite": {
+    "sourceCommit": "1a39e869fe1a70d6c7f39dba7118360bbd1e9c44",
+    "runURL": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/47771857660",
+    "jobID": 146469938635,
+    "conclusion": "failure",
+    "testCount": 437,
+    "suiteCount": 67,
+    "issueCount": 207,
+    "testDurationSeconds": 996.331,
+    "environment": {
+      "architecture": "arm64",
+      "macOS": "15.8.2",
+      "macOSBuild": "24H232",
+      "xcode": "26.3",
+      "xcodeBuild": "17C529",
+      "swift": "6.2.4"
+    },
+    "passedAffectedSuites": [
+      "Native companion: one honest next step",
+      "Mixed picker preserves original retention choices",
+      "Native setup routing remembers identity, never grants",
+      "Pending sign-in cancellation preserves completed connections",
+      "Explicit keychain authorization",
+      "Guided inventory reconciliation and renewed grants",
+      "MCP privacy and permission boundary"
+    ],
+    "failedSuites": [
+      {
+        "name": "Base analysis through original import and MCP",
+        "issueCount": 27
+      },
+      {
+        "name": "Complete identifier protection",
+        "issueCount": 1
+      },
+      {
+        "name": "Consistent uncertain line assessment",
+        "issueCount": 1
+      },
+      {
+        "name": "Faint raster recovery on frozen v14 corpus",
+        "issueCount": 36
+      },
+      {
+        "name": "Source-bound identifiers, table values and units",
+        "issueCount": 18
+      },
+      {
+        "name": "Marked OCR region recovery",
+        "issueCount": 2
+      },
+      {
+        "name": "Source-bound numeric punctuation and raised metre units",
+        "issueCount": 72
+      },
+      {
+        "name": "Frozen OCR improvement and zero prior-field loss",
+        "issueCount": 3
+      },
+      {
+        "name": "Source-confirmed decimal punctuation",
+        "issueCount": 16
+      },
+      {
+        "name": "Targeted native OCR retry",
+        "issueCount": 26
+      },
+      {
+        "name": "Privacy output golden",
+        "issueCount": 5
+      }
+    ],
+    "qualification": "207 is the number of reported issues, not the number of failed tests. No test expectations or quality thresholds were relaxed."
+  },
+  "baselineComparison": {
+    "status": "completed",
+    "conclusion": "failure",
+    "baseCommit": "3328872292de6ea82f46e5feb5f12ede41254cae",
+    "runURL": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738",
+    "jobID": 146482090785,
+    "artifactURL": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738/artifacts/16039484599",
+    "scope": "IdentifierPrivacyCompletionTests|PrivacyOutputGoldenTests|OCRSourcePunctuationTests",
+    "testCount": 9,
+    "suiteCount": 3,
+    "issueCount": 22,
+    "testDurationSeconds": 50.894,
+    "identicalIssueLocationsAndMultiplicity": true,
+    "identicalIssueHeaderDetailsIgnoringTimestamps": true,
+    "compilerOnlyAdjustments": [
+      "seven byte-identical @main entry-point file renames",
+      "ordered array concatenation split into typed append statements",
+      "typed Double OCR helper expression split without threshold changes"
+    ],
+    "qualification": "Only the 22 selected issues were compared and reproduced on the baseline. This does not classify the remaining 185 issues or pass the full release gate."
+  },
+  "previewPackage": {
+    "status": "completed",
+    "conclusion": "success",
+    "runURL": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738",
+    "jobID": 146482090416,
+    "sourceCommit": "9bc26a574a6c4961dba5f480c6c33c9f60f03253",
+    "programSourcesMatchFullSuiteCommit": true,
+    "artifactURL": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/47775624738/artifacts/16040757292",
+    "artifactExpiresAtUTC": "2026-12-14T07:59:34Z",
+    "artifactSHA256": "9453d7fe113de5c2961d8baaac0f38fb99c56bf26276c0ca801b9fef18dd6d6e",
+    "packageFilename": "Vauldy-UX-Preview.zip",
+    "packageBytes": 22248823,
+    "packageSHA256": "ad63e9e78b29c55420e50fdc0eef48cfe21216298dc26a7ed8aa0b9e8b13fb73",
+    "downloadedArtifactAndInnerPackageChecksumsVerified": true,
+    "serverBuildID": "macho.26d38e7e1cd631fbae54a081ef1a392f",
+    "productVersion": "0.15.0",
+    "architectures": [
+      "arm64"
+    ],
+    "minimumMacOS": "14.0",
+    "buildMode": "release",
+    "signature": "ad-hoc",
+    "notarized": false,
+    "checks": {
+      "nativeStartup": "success",
+      "package": "success",
+      "provenance": "success",
+      "stdio": "success"
+    },
+    "qualification": "A successful preview job does not mean the complete test suite passed. Native startup checks process and store invariants, not visual layout or a real target-chat response."
+  },
+  "notVerified": [
+    "manual visual review of all native screens",
+    "real first question in an isolated target chat",
+    "complete passing release regression"
+  ],
+  "productionActionsPerformed": []
+}

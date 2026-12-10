@@ -10,61 +10,57 @@ struct SetupView: View {
     @State private var showingSharing = false
     var body: some View {
         NavigationSplitView {
-            VStack(alignment: .leading, spacing: 22) {
-                Label("Vauldy", systemImage: "externaldrive.badge.checkmark")
-                    .font(.title2.weight(.semibold)).padding(.horizontal, 12).padding(.top, 18)
-                List(selection: Binding<MCPSetupSection?>(
-                    get: { showingSharing ? nil : model.section == .folders ? .documents : model.section == .oauth ? .connections : model.section },
-                    set: { if let section = $0 { showingSharing = false; model.navigate(section) } })) {
-                    ForEach([MCPSetupSection.overview, .documents], id: \.self) { section in
-                        Label(section.title, systemImage: section.symbol).tag(section)
-                    }
-                    Button { showingSharing = true } label: {
-                        Label("Freigaben", systemImage: "checkmark.shield")
-                    }.buttonStyle(.plain)
-                        .listRowBackground(showingSharing ? Color.accentColor.opacity(0.12) : Color.clear)
-                    ForEach([MCPSetupSection.connections, .settings], id: \.self) { section in
-                        Label(section.title, systemImage: section.symbol).tag(section)
-                    }
-                }.listStyle(.sidebar)
-                Label("Auf diesem Mac", systemImage: "lock.shield").font(.caption).foregroundStyle(.secondary).padding(16)
-            }.navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 240)
+            sidebar
         } detail: {
             ScrollViewReader { scroll in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
-                        header
-                        if model.busy { ProgressView("Wird lokal verarbeitet …").controlSize(.small) }
+                        if model.section != .overview || showingSharing { header }
+                        if model.busy { ProgressView("Wird vorbereitet …").controlSize(.small) }
                         if !model.managementError.isEmpty { SetupNotice(text: model.managementError, warning: true) }
                         if !model.message.isEmpty {
-                            SetupNotice(text: model.message, warning: model.failure)
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(model.failure ? Color.orange.opacity(0.12) : Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-                                .accessibilityIdentifier("setup-message")
+                            if model.failure {
+                                SetupNotice(text: model.message, warning: true)
+                                    .padding(14)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(SetupDesign.warningSurface, in: RoundedRectangle(cornerRadius: 8))
+                                    .accessibilityIdentifier("setup-message")
+                            } else {
+                                DisclosureGroup("Letzte Meldung") {
+                                    SetupNotice(text: model.message)
+                                        .padding(.top, 6)
+                                        .accessibilityIdentifier("setup-message")
+                                }
+                                .font(SetupDesign.caption)
+                                .foregroundStyle(SetupDesign.secondary)
+                            }
                         }
-                        SetupImportStatusView(model: model)
+                        if model.section != .overview { SetupImportStatusView(model: model) }
                         if !model.oauthPending.isEmpty { pendingApprovalBanner }
                         if showingSharing { sharing }
                         else { switch model.section {
-                        case .overview: overview
+                        case .overview: SetupCompanionOverview(model: model)
                         case .connections: connections
                         case .documents: SetupDocumentsView(model: model)
                         case .folders:
-                            Button("Zur Dokumentliste") { model.navigate(.documents) }
                             SetupFoldersView(model: model)
                         case .oauth: connections
-                        case .settings: SetupSettingsView(model: model)
+                        case .settings: settings
                         } }
-                    }.padding(28).frame(maxWidth: 940, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
-                }.background(Color(nsColor: .windowBackgroundColor))
+                    }
+                    .padding(28)
+                    .frame(maxWidth: 860, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .background(SetupDesign.paper)
                 .onChange(of: model.shownImportDocumentIDs) { _, ids in
                     if ids != nil { scroll.scrollTo(SetupDocumentList.scrollAnchor, anchor: .top) }
                 }
             }
         }
         .navigationTitle("Vauldy")
-        .tint(Color(red: 0.09, green: 0.35, blue: 0.42))
+        .tint(SetupDesign.accent)
+        .foregroundStyle(SetupDesign.text)
         .onChange(of: model.section) { _, _ in showingSharing = false }
         .onChange(of: model.message) { _, message in
             if !message.isEmpty {
@@ -72,13 +68,15 @@ struct SetupView: View {
                                      userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.high.rawValue])
             }
         }
-        .toolbar { ToolbarItem(placement: .primaryAction) { Button("Chatbot verbinden", systemImage: "plus", action: model.newConnection).disabled(model.busy) } }
-        .frame(minWidth: 860, minHeight: 640)
+        .frame(minWidth: 640, minHeight: 520)
         .sheet(item: Binding(get: { model.showingSetup ? nil : model.inventoryWorkflow }, set: { model.inventoryWorkflow = $0 })) { workflow in InventoryWorkflowView(model: workflow) }
         .sheet(isPresented: $model.showingInstallation, onDismiss: model.installationWizardDismissed) {
             SoftwareInstallationWizard(model: model)
         }
-        .sheet(isPresented: $model.showingSetup) { SetupWizardView(model: model) }
+        .sheet(isPresented: $model.showingSetup, onDismiss: model.setupWizardDismissed) { SetupWizardView(model: model) }
+        .sheet(isPresented: $model.showingRelayRecovery, onDismiss: model.relayRecoveryDismissed) {
+            SetupRelayRecoveryView(model: model)
+        }
         .sheet(isPresented: $showingPendingApproval) {
             ScrollViewReader { scroll in
                 ScrollView {
@@ -88,12 +86,12 @@ struct SetupView: View {
                 }
                 .onAppear { scroll.scrollTo("oauth-pending-requests", anchor: .top) }
             }
-            .frame(minWidth: 680, minHeight: 520)
+            .frame(minWidth: 520, idealWidth: 640, minHeight: 420)
             .safeAreaInset(edge: .bottom) {
                 HStack {
                     Spacer()
                     Button("Schließen") { showingPendingApproval = false }
-                }.padding(16).background(.regularMaterial)
+                }.padding(16).background(SetupDesign.paper)
             }
         }
         .sheet(item: $model.diagnosisProfile) { profile in SetupDiagnosisView(model: model, profileID: profile.connectionID) }
@@ -129,115 +127,176 @@ struct SetupView: View {
         }
     }
 
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            HStack(spacing: 9) {
+                SetupBrandMark()
+                    .frame(width: 36, height: 36)
+                Text("Vauldy").font(.system(size: 18, weight: .semibold))
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 22)
+
+            List(selection: Binding<MCPSetupSection?>(
+                get: {
+                    guard !showingSharing else { return nil }
+                    switch model.section {
+                    case .overview: return .overview
+                    case .documents, .folders: return .documents
+                    default: return nil
+                    }
+                },
+                set: { if let section = $0 { showingSharing = false; model.navigate(section) } }
+            )) {
+                Label("Übersicht", systemImage: "house").tag(MCPSetupSection.overview)
+                Label("Dokumente", systemImage: "doc.on.doc").tag(MCPSetupSection.documents)
+            }
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .accessibilityLabel("Hauptnavigation")
+
+            VStack(alignment: .leading, spacing: 15) {
+                Button {
+                    showingSharing = false
+                    model.navigate(.settings)
+                } label: {
+                    Label("Einstellungen", systemImage: "slider.horizontal.3")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(9)
+                        .contentShape(RoundedRectangle(cornerRadius: 6))
+                }
+                .buttonStyle(.plain)
+                .background(isSettingsDestination ? SetupDesign.soft : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityAddTraits(isSettingsDestination ? .isSelected : [])
+                Label("Auf diesem Mac", systemImage: "laptopcomputer")
+                    .font(.system(size: 11))
+                    .foregroundStyle(SetupDesign.secondary)
+                    .padding(.horizontal, 9)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 20)
+        }
+        .foregroundStyle(SetupDesign.text)
+        .background(SetupDesign.ground)
+        .navigationSplitViewColumnWidth(min: 160, ideal: 180, max: 240)
+    }
+
+    private var isSettingsDestination: Bool {
+        showingSharing || [.settings, .connections, .oauth].contains(model.section)
+    }
+
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(showingSharing ? "Freigaben" : model.section == .oauth ? "Verbindungen" : model.section == .folders ? "Dokumente · Ordner" : model.section.title)
-                .font(.largeTitle.weight(.semibold))
-            Text(subtitle).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 10) {
+            if showingSharing || model.section == .connections || model.section == .oauth {
+                Button("Zurück zu Einstellungen", systemImage: "arrow.left") {
+                    showingSharing = false
+                    model.navigate(.settings)
+                }
+                .buttonStyle(.borderless)
+                .font(SetupDesign.caption)
+            } else if model.section == .folders {
+                Button("Zur Dokumentliste", systemImage: "arrow.left") { model.navigate(.documents) }
+                    .buttonStyle(.borderless)
+                    .font(SetupDesign.caption)
+            }
+            Text(pageTitle)
+                .font(SetupDesign.title)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            Text(subtitle)
+                .font(SetupDesign.body)
+                .foregroundStyle(SetupDesign.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
-    private var subtitle: String {
-        if showingSharing { return "Bestimme für jeden Chatbot, welche Dokumente er lesen darf." }
+
+    private var pageTitle: String {
+        if showingSharing { return "Dokumentfreigaben" }
         return switch model.section {
-        case .overview: "Deine Dokumente, Freigaben und nächsten Schritte."
-        case .connections: "Dokumentzugriff für jeden Chatbot einzeln verwalten."
-        case .documents: "Dateien und Ordner hinzufügen, Text prüfen und Originale verwalten."
-        case .folders: "Ordner einmalig importieren oder automatisch überwachen."
-        case .oauth: "Sicher verbinden und Dokumentzugriff bestätigen. Ohne API-Schlüssel."
-        case .settings: "Software, Datenschutz und lokale Diagnose."
+        case .documents: "Deine Dokumente"
+        case .folders: "Deine Ordner"
+        case .connections, .oauth: "Deine Assistenten"
+        default: model.section.title
+        }
+    }
+
+    private var subtitle: String {
+        if showingSharing { return "Du entscheidest für jeden Assistenten, welche Unterlagen er lesen darf." }
+        return switch model.section {
+        case .overview: "Deine Unterlagen. Einfach fragen."
+        case .connections: "Verbindungen und Dokumentzugriff verwalten."
+        case .documents: "Alles an einem Ort. Du bestimmst, was du teilst."
+        case .folders: "Neue Dokumente aus deinen Ordnern übernehmen."
+        case .oauth: "Anmeldung fortsetzen oder deine Verbindung wiederherstellen."
+        case .settings: "Vauldy im Alltag."
+        }
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            SetupSettingsView(model: model)
+            if !model.connections.isEmpty {
+                Button("Freigaben pro Assistent verwalten", systemImage: "checkmark.shield") {
+                    showingSharing = true
+                }
+                .buttonStyle(.borderless)
+            }
         }
     }
 
     private var pendingApprovalBanner: some View {
-        HStack(alignment: .center, spacing: 14) {
-            Image(systemName: "person.crop.circle.badge.questionmark")
-                .font(.title2).foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(model.oauthPending.count) offene \(model.oauthPending.count == 1 ? "Verbindungsanfrage" : "Verbindungsanfragen")")
-                    .font(.headline)
-                Text("Prüfe die Anfrage und bestätige nur einen Verbindungsvorgang, den du selbst gestartet hast.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            Label("\(model.oauthPending.count) offene \(model.oauthPending.count == 1 ? "Verbindungsanfrage" : "Verbindungsanfragen")", systemImage: "person.crop.circle.badge.questionmark")
+                .font(.headline)
+                .foregroundStyle(SetupDesign.warning)
+            Text("Prüfe die Anfrage und bestätige nur einen Verbindungsvorgang, den du selbst gestartet hast.")
+                .font(.callout).foregroundStyle(SetupDesign.secondary)
             Button("Freigaben bestätigen") { showingPendingApproval = true }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(SetupPrimaryButtonStyle())
                 .accessibilityLabel("\(model.oauthPending.count) offene Verbindungsanfragen prüfen")
                 .accessibilityIdentifier("oauth-pending-open")
         }
         .padding(16)
-        .background(.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(SetupDesign.warningSurface, in: RoundedRectangle(cornerRadius: 9))
     }
 
-    @ViewBuilder private var overview: some View {
-        if model.connections.isEmpty && model.managementError.isEmpty {
-            VStack(alignment: .leading, spacing: 18) {
-                if model.software?.state == .notInstalled {
-                    Image(systemName: "arrow.down.circle").font(.system(size: 36)).foregroundStyle(.blue)
-                    Text("Vauldy auf diesem Mac einrichten").font(.title2.weight(.semibold))
-                    Text("Installiere zuerst die lokale Software. Danach kannst du einen Chatbot verbinden oder Vauldy ohne Verbindung nutzen.").foregroundStyle(.secondary)
-                    Button("Installation starten") { model.showingInstallation = true }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.busy)
-                        .accessibilityIdentifier("software-installation-open")
-                } else if model.software == nil {
-                    ProgressView("Installationsstatus wird geprüft …").controlSize(.small)
-                } else {
-                    softwareBanner
-                    Image(systemName: "bubble.left.and.bubble.right").font(.system(size: 36)).foregroundStyle(.blue)
-                    Text("Verbinde deinen ersten Chatbot.").font(.title2.weight(.semibold))
-                    Text("Wähle einen Chatbot und die Dokumente, die er lesen darf. Vauldy bereitet die Inhalte lokal auf diesem Mac vor.").foregroundStyle(.secondary)
-                    Button("Chatbot verbinden", action: model.newConnection).buttonStyle(.borderedProminent)
-                    Text("Du kannst zuerst ein unverfängliches Beispieldokument ausprobieren.").font(.callout).foregroundStyle(.secondary)
-                }
-            }.padding(.vertical, 22)
-        } else {
-            softwareBanner
-            if !model.connections.isEmpty { SetupConnectionPicker(model: model) }
-            if let profile = model.activeConnection {
-                SetupNextStepView(model: model, profile: profile)
-                SetupConnectionCard(model: model, profile: profile)
-            }
-            HStack {
-                Text("\(SetupText.documents(model.documents.count)) auf diesem Mac")
-                Spacer()
-                Button("Dokumente hinzufügen") { model.navigate(.documents) }
-                Button("Ordner verwalten") { model.section = .folders }
-            }
-            Label("Originale und Texterkennung bleiben auf diesem Mac.", systemImage: "internaldrive").font(.callout).foregroundStyle(.secondary)
-        }
-    }
-    @ViewBuilder private var softwareBanner: some View {
-        if model.software?.state == .updateAvailable || model.software?.state == .notInstalled {
-            HStack(spacing: 14) {
-                Image(systemName: "arrow.down.circle").foregroundStyle(.blue)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(model.software?.state == .notInstalled ? "Serverprogramme noch nicht installiert" : "Softwareupdate verfügbar").font(.headline)
-                    Text("Die App und die installierten Programme sind noch nicht auf demselben Stand.").font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Software ansehen") { model.section = .settings }
-            }.padding(16).background(.blue.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        }
-    }
     private var connections: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Button("Mit Claude verbinden") {
-                model.newConnection()
-                model.clientSelection = MCPDesktopClient.claude.rawValue
-            }.disabled(model.busy)
-            if model.connections.isEmpty { Text("Noch keine gespeicherte Verbindung. Wähle „Chatbot verbinden“, um einen Chatbot einzurichten.").foregroundStyle(.secondary) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { connectionActions }
+                VStack(alignment: .leading, spacing: 10) { connectionActions }
+            }
+            if model.connections.isEmpty {
+                Text("Noch keine gespeicherte Verbindung. Wähle einen Assistenten aus.")
+                    .foregroundStyle(SetupDesign.secondary)
+            }
             ForEach(model.connections, id: \.connectionID) { profile in SetupConnectionCard(model: model, profile: profile) }
             DisclosureGroup("Anmeldung und Verbindungshilfe\(model.oauthPending.isEmpty ? "" : " · \(model.oauthPending.count) offen")", isExpanded: Binding(get: { model.section == .oauth || !model.oauthPending.isEmpty }, set: { model.section = $0 ? .oauth : .connections })) {
                 SetupOAuthView(model: model)
             }
         }
     }
+
+    @ViewBuilder private var connectionActions: some View {
+        Button("Mit ChatGPT verbinden") { model.beginSimpleSetup() }
+            .buttonStyle(SetupSecondaryButtonStyle())
+            .disabled(model.busy || model.importing)
+        Button("Mit Claude verbinden") {
+            model.newConnection()
+            model.clientSelection = MCPDesktopClient.claude.rawValue
+        }
+        .buttonStyle(.borderless)
+        .disabled(model.busy || model.importing)
+    }
     private var sharing: some View {
         VStack(alignment: .leading, spacing: 18) {
             if model.connections.isEmpty {
                 ContentUnavailableView("Noch keine Verbindung", systemImage: "checkmark.shield",
                     description: Text("Verbinde einen Chatbot und wähle anschließend seine Dokumente aus."))
-                Button("Chatbot verbinden", action: model.newConnection).buttonStyle(.borderedProminent)
+                Button("Mit ChatGPT verbinden") { model.beginSimpleSetup() }
+                    .buttonStyle(SetupPrimaryButtonStyle())
             } else {
                 SetupConnectionPicker(model: model)
                 if let profile = model.activeConnection {
@@ -252,10 +311,10 @@ struct SetupView: View {
                         Text("Neue Importe bleiben für diesen Chatbot zunächst gesperrt. Du kannst alle freigabefähigen Treffer gemeinsam auswählen und die genaue Liste vor dem Speichern prüfen.")
                             .foregroundStyle(.secondary)
                         Button("Dokumente auswählen und Freigabe prüfen") { model.startInventoryWorkflow(profile: profile) }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(SetupPrimaryButtonStyle())
                             .disabled(model.busy || model.importing)
                     }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+                        .setupPanel()
                 }
             }
         }
@@ -274,9 +333,10 @@ struct SetupConnectionCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(profile.connectionName.isEmpty ? "Mein Chatbot" : profile.connectionName).font(.headline)
                     Text(model.bindingLabel(profile)).font(.callout).foregroundStyle(.secondary)
+                    SetupStatusBadge(text: status.headline, tone: status.tone)
+                        .padding(.top, 4)
                 }
-                Spacer()
-                SetupStatusBadge(text: status.headline, tone: status.tone)
+                Spacer(minLength: 0)
             }
             if expanded {
                 VStack(alignment: .leading, spacing: 7) {
@@ -285,37 +345,40 @@ struct SetupConnectionCard: View {
                 }
             }
             Divider()
-            HStack(spacing: 20) {
+            VStack(alignment: .leading, spacing: 8) {
                 Label(model.relayState.paired && model.relayState.profileID == profile.connectionID ? (model.relayRunning ? "Mac-Dienst läuft" : "Mac-Dienst gestoppt") : status.serverLabel, systemImage: status.running ? "checkmark.circle" : "clock")
                 Label("\(SetupText.documents(profile.allowedDocumentIDs.count)) freigegeben", systemImage: "doc.on.doc")
                 Label(profile.enabled ? "Zugriff freigegeben" : "Zugriff gesperrt", systemImage: profile.enabled ? "checkmark.shield" : "lock.shield")
             }.font(.callout).foregroundStyle(.secondary)
-            HStack(spacing: 12) {
-                if profile.enabled {
-                    Button("Dokumentzugriff pausieren") { model.setAccess(false, profile: profile) }
-                        .accessibilityLabel("Dokumentzugriff für \(profile.connectionName) pausieren")
-                        .disabled(model.accessChanges.contains(profile.connectionID))
-                } else {
-                    Button("Dokumentzugriff fortsetzen") { model.resumeCandidate = profile }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityLabel("Dokumentzugriff für \(profile.connectionName) fortsetzen")
-                        .disabled(profile.allowedDocumentIDs.isEmpty || model.accessChanges.contains(profile.connectionID))
-                }
-                Button("Freigabe bearbeiten") { model.startInventoryWorkflow(profile: profile) }
-                    .accessibilityLabel("Freigabe für \(profile.connectionName) bearbeiten")
-                Button("Verbindung prüfen") { model.showConnectionHelp(profile) }
-                    .accessibilityLabel("Verbindung mit \(profile.connectionName) prüfen")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { connectionControls }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 10) { connectionControls }
             }
-            HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 10) {
                 Label("Neue Dokumente werden nie automatisch für diesen Chatbot freigegeben.", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
-                Spacer()
                 Button("Verbindung löschen", role: .destructive) { model.removalCandidate = profile }
                     .accessibilityLabel("Verbindung mit \(profile.connectionName) löschen")
                     .disabled(model.busy || model.accessChanges.contains(profile.connectionID))
             }
         }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary))
+            .setupPanel()
+    }
+
+    @ViewBuilder private var connectionControls: some View {
+        if profile.enabled {
+            Button("Dokumentzugriff pausieren") { model.setAccess(false, profile: profile) }
+                .accessibilityLabel("Dokumentzugriff für \(profile.connectionName) pausieren")
+                .disabled(model.accessChanges.contains(profile.connectionID))
+        } else {
+            Button("Dokumentzugriff fortsetzen") { model.resumeCandidate = profile }
+                .buttonStyle(SetupPrimaryButtonStyle())
+                .accessibilityLabel("Dokumentzugriff für \(profile.connectionName) fortsetzen")
+                .disabled(profile.allowedDocumentIDs.isEmpty || model.accessChanges.contains(profile.connectionID))
+        }
+        Button("Freigabe bearbeiten") { model.startInventoryWorkflow(profile: profile) }
+            .accessibilityLabel("Freigabe für \(profile.connectionName) bearbeiten")
+        Button("Verbindung prüfen") { model.showConnectionHelp(profile) }
+            .accessibilityLabel("Verbindung mit \(profile.connectionName) prüfen")
     }
 }
 
@@ -323,7 +386,11 @@ struct SetupStatusBadge: View {
     let text: String
     let tone: MCPConnectionState.Tone
     private var color: Color {
-        switch tone { case .good: .green; case .neutral: .secondary; case .attention: .orange; case .unknown: .orange }
+        switch tone {
+        case .good: SetupDesign.accent
+        case .neutral: SetupDesign.secondary
+        case .attention, .unknown: SetupDesign.warning
+        }
     }
     var body: some View { Text(text).font(.caption.weight(.medium)).padding(.horizontal, 8).padding(.vertical, 5).foregroundStyle(color).background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 6)) }
 }
@@ -333,7 +400,7 @@ struct SetupNotice: View {
     var warning = false
     var body: some View {
         Label(text, systemImage: warning ? "exclamationmark.triangle" : "info.circle")
-            .font(.callout).foregroundStyle(warning ? Color.orange : .secondary)
+            .font(.callout).foregroundStyle(warning ? SetupDesign.warning : SetupDesign.secondary)
             .textSelection(.enabled)
             .accessibilityLabel(warning ? "Warnung: \(text)" : text)
             .accessibilityAddTraits(.updatesFrequently)

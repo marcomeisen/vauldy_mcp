@@ -30,6 +30,7 @@ public struct MCPInventoryQualityReport: Sendable {
         package var localFingerprint = ""
         public var requiresOriginalVerification = true
         public var originalVerificationPending = false
+        public var usesFilename = false
         public var selectable: Bool { (original == .available || !requiresOriginalVerification) && readable }
         public var eligible: Bool { selectable && !originalVerificationPending }
         public var ready: Bool { eligible && processing == "source-ready" && analysis == "completed" }
@@ -38,6 +39,11 @@ public struct MCPInventoryQualityReport: Sendable {
     public let createdAt: Date
     public let snapshotDigest: String
     public let rows: [Row]
+    package init(createdAt: Date, snapshotDigest: String, rows: [Row]) {
+        self.createdAt = createdAt
+        self.snapshotDigest = snapshotDigest
+        self.rows = rows
+    }
     public var nativeVerification: MCPNativeOriginalVerification {
         .init(snapshotDigest: snapshotDigest, checkedAt: createdAt,
               verifiedIDs: rows.filter { $0.original == .available && !$0.originalVerificationPending }.map(\.id).sorted { $0.uuidString < $1.uuidString })
@@ -65,7 +71,9 @@ public struct MCPInventoryQualityService: Sendable {
         guard source.isSQLite else { return try await report(verifyOriginalIDs: []) }
         let digest = try LocalInventoryFingerprint.snapshot(store.snapshotURL)
         let versions = try source.database().inventoryRecordVersions()
-        let url = store.root.appendingPathComponent("grant-overview-v1.plist")
+        // Names are a native display projection, not the persisted raw title.
+        // Older caches predate that projection and must not keep stale placeholders.
+        let url = store.root.appendingPathComponent("grant-overview-v2.plist")
         var cache: [UUID: CachedRow] = [:]
         if let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
            info.isRegularFile == true, info.isSymbolicLink != true, (info.fileSize ?? Int.max) <= 32_000_000,
@@ -107,11 +115,14 @@ public struct MCPInventoryQualityService: Sendable {
             let pending = verifyOriginalIDs.map { !$0.contains(document.id) } == true && document.localImport != nil
             let original = pending ? document.localImport?.originalState : try await archiveStore.verifiedOriginalState(for: document)
             let state = MCPSourceState(document)
-            rows.append(.init(id: document.id, title: document.title, original: original,
+            var current = document
+            current.localImport?.originalState = original
+            let name = LocalDocumentName(current)
+            rows.append(.init(id: document.id, title: name.value, original: original,
                 processing: state.processingStatus, coverage: state.sourceCoverage,
                 analysis: document.baseAnalysisStatus, readable: document.isSearchable && !document.ocrText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 expectedPages: document.pageCount, processedPages: 0, unfilledBaseFields: [],
-                version: try SQLiteDocumentStore.documentFingerprint(document), localFingerprint: MCPLocalDocumentChoices.fingerprint(document), requiresOriginalVerification: document.localImport != nil, originalVerificationPending: pending))
+                version: try SQLiteDocumentStore.documentFingerprint(document), localFingerprint: MCPLocalDocumentChoices.fingerprint(document), requiresOriginalVerification: document.localImport != nil, originalVerificationPending: pending, usesFilename: name.usesFilename))
         }
         try LocalInventoryFingerprint.checkGrant(digest, url: url, ids: grantScope ?? [])
         return .init(createdAt: Date(), snapshotDigest: digest, rows: rows)
@@ -168,11 +179,12 @@ public struct MCPInventoryQualityService: Sendable {
             if overviews.isEmpty || overviews.contains(where: { $0.issueDate == nil }) { missing.append("Dokumentdatum") }
             if overviews.isEmpty || overviews.contains(where: { $0.subject == nil }) { missing.append("Gegenstand") }
             if overviews.isEmpty || overviews.contains(where: { $0.overview == nil }) { missing.append("Übersicht") }
-            rows.append(.init(id: document.id, title: document.title, original: original, processing: state.processingStatus,
+            let name = LocalDocumentName(current)
+            rows.append(.init(id: document.id, title: name.value, original: original, processing: state.processingStatus,
                               coverage: state.sourceCoverage, analysis: current.baseAnalysisStatus,
                               readable: document.isSearchable && !document.ocrText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                               expectedPages: document.pageCount, processedPages: Set(document.localImport?.pages.filter { $0.method != .unreadable }.map(\.page) ?? []).count,
-                              unfilledBaseFields: missing, version: try SQLiteDocumentStore.documentFingerprint(document), localFingerprint: MCPLocalDocumentChoices.fingerprint(document), originalVerificationPending: pending))
+                              unfilledBaseFields: missing, version: try SQLiteDocumentStore.documentFingerprint(document), localFingerprint: MCPLocalDocumentChoices.fingerprint(document), originalVerificationPending: pending, usesFilename: name.usesFilename))
         }
         try LocalInventoryFingerprint.checkGrant(digest, url: url, ids: grantScope ?? [])
         return .init(createdAt: Date(), snapshotDigest: digest, rows: rows.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })

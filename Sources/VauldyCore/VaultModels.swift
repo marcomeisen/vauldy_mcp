@@ -130,9 +130,7 @@ public struct VaultDocument: Codable, Equatable, Sendable {
         if generatedTitle == nil && preserved == nil {
             // Legacy snapshots had only title. Preserve ambiguous custom text;
             // exact filename/previous generated values can safely be replaced.
-            let filename = URL(fileURLWithPath: sourceName).deletingPathExtension().lastPathComponent
-            let legacyPlaceholder = title == "Ohne Titel" || title == DocumentTitlePolicy.fallback
-            if !legacyPlaceholder && title != filename && title != baseAnalysis?.displayTitle { preserved = title }
+            if !LocalDocumentName.isLegacyAutomatic(self) { preserved = title }
         }
         generatedTitle = value
         title = preserved ?? value

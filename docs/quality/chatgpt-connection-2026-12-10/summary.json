@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-10",
+  "iteration": "chatgpt-connection-recovery",
+  "branch": "feature/vereinfachter-ux-flow",
+  "testedSourceCommit": "70e8a64e7a4f546c4c487fc508aa4f9676111b98",
+  "toolchain": {
+    "macOS": "15.8.2",
+    "macOSBuild": "24H232",
+    "architecture": "arm64",
+    "xcode": "26.3",
+    "xcodeBuild": "17C529",
+    "appleSwift": "6.2.4",
+    "deploymentTarget": "14.0"
+  },
+  "targeted": {
+    "status": "passed",
+    "tests": 177,
+    "suites": 18,
+    "seconds": 12.45,
+    "runID": 48487244631,
+    "jobID": 148949068048,
+    "url": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/48487244631",
+    "sourceCommit": "70e8a64e7a4f546c4c487fc508aa4f9676111b98",
+    "suiteResults": [
+      "✔ Suite \"Conservative document titles and isolated title maintenance\" passed after 1.324 seconds.",
+      "✔ Suite \"Guided inventory reconciliation and renewed grants\" passed after 6.417 seconds.",
+      "✔ Suite \"Consistent document decisions\" passed after 0.575 seconds.",
+      "✔ Suite \"Layout evidence for document titles\" passed after 0.279 seconds.",
+      "✔ Suite \"Native companion: one honest next step\" passed after 0.053 seconds.",
+      "✔ Suite \"MCP privacy and permission boundary\" passed after 1.295 seconds.",
+      "✔ Suite \"Titles from the opening page\" passed after 0.028 seconds.",
+      "✔ Suite \"Keyless ChatGPT relay\" passed after 0.904 seconds.",
+      "✔ Suite \"Unavailable relay grants remain revoked and recovery is identity scoped\" passed after 0.066 seconds.",
+      "✔ Suite \"Explicit keychain authorization\" passed after 0.213 seconds.",
+      "✔ Suite \"Pending sign-in cancellation preserves completed connections\" passed after 0.037 seconds.",
+      "✔ Suite \"Native ChatGPT connection recovery follows the exact saved grant\" passed after 0.074 seconds.",
+      "✔ Suite \"Existing documents do not require another import\" passed after 0.001 seconds.",
+      "✔ Suite \"Document names in the setup list\" passed after 0.003 seconds.",
+      "✔ Suite \"Document import date and time\" passed after 0.009 seconds.",
+      "✔ Suite \"Native grant failure recovery without partial authorization\" passed after 0.728 seconds.",
+      "✔ Suite \"Mixed picker preserves original retention choices\" passed after 0.354 seconds.",
+      "✔ Suite \"Native setup routing remembers identity, never grants\" passed after 0.080 seconds."
+    ],
+    "packagedChecks": [
+      "PASS: real MCP initialize/list/call; both response channels; allowlist; pseudonymization; revocation; read-only archive.",
+      "PASS: preview/retitle/set-title/reset-title, retained evidence/original/other rows/grant, MCP scope and read-only metadata",
+      "PASS: native setup with enabled watched folder starts no import worker; snapshots, config and original unchanged."
+    ],
+    "toolchain": [
+      "ProductVersion:\t\t15.8.2",
+      "BuildVersion:\t\t24H232",
+      "Xcode 26.3",
+      "Build version 17C529",
+      "swift-driver version: 1.127.15 Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4 clang-1700.6.4.2)",
+      "Target: arm64-apple-macosx15.0"
+    ]
+  },
+  "newRecoverySuites": {
+    "nativeRouting": {
+      "testFunctions": 12,
+      "status": "passed",
+      "seconds": 0.074
+    },
+    "relayIdentity": {
+      "testFunctions": 9,
+      "expandedParameterCases": 14,
+      "status": "passed",
+      "seconds": 0.066
+    }
+  },
+  "packagedChecks": {
+    "nativeStartup": "success",
+    "package": "success",
+    "provenance": "success",
+    "source": "success",
+    "stdio": "success",
+    "targetedSwift": "success",
+    "titleMaintenance": "success"
+  },
+  "completeSwiftSuite": {
+    "schemaVersion": 1,
+    "date": "2026-12-10",
+    "testedSourceCommit": "70e8a64e7a4f546c4c487fc508aa4f9676111b98",
+    "status": "failed",
+    "runID": 48487244648,
+    "jobID": 148949221121,
+    "url": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/48487244648",
+    "tests": 481,
+    "suites": 70,
+    "seconds": 981.942,
+    "issues": 207,
+    "failedSuites": [
+      {
+        "suite": "Base analysis through original import and MCP",
+        "seconds": 70.952,
+        "issues": 27
+      },
+      {
+        "suite": "Complete identifier protection",
+        "seconds": 0.286,
+        "issues": 1
+      },
+      {
+        "suite": "Consistent uncertain line assessment",
+        "seconds": 244.065,
+        "issues": 1
+      },
+      {
+        "suite": "Faint raster recovery on frozen v14 corpus",
+        "seconds": 139.212,
+        "issues": 36
+      },
+      {
+        "suite": "Source-bound identifiers, table values and units",
+        "seconds": 74.403,
+        "issues": 18
+      },
+      {
+        "suite": "Marked OCR region recovery",
+        "seconds": 23.47,
+        "issues": 2
+      },
+      {
+        "suite": "Source-bound numeric punctuation and raised metre units",
+        "seconds": 133.289,
+        "issues": 72
+      },
+      {
+        "suite": "Frozen OCR improvement and zero prior-field loss",
+        "seconds": 7.897,
+        "issues": 3
+      },
+      {
+        "suite": "Source-confirmed decimal punctuation",
+        "seconds": 34.749,
+        "issues": 16
+      },
+      {
+        "suite": "Targeted native OCR retry",
+        "seconds": 61.868,
+        "issues": 26
+      },
+      {
+        "suite": "Privacy output golden",
+        "seconds": 1.184,
+        "issues": 5
+      }
+    ],
+    "newSuites": [
+      {
+        "suite": "Unavailable relay grants remain revoked and recovery is identity scoped",
+        "status": "passed",
+        "seconds": 0.069,
+        "output": "✔ Suite \"Unavailable relay grants remain revoked and recovery is identity scoped\" passed after 0.069 seconds.",
+        "tests": [
+          "✔ Test removedGrantIsReportedWithoutRebindingToAnotherSameNamedProfile() passed after 0.011 seconds.",
+          "✔ Test unreadableOrForeignGrantNeverBecomesAnEditableBinding(kind:) with 4 test cases passed after 0.026 seconds.",
+          "✔ Test changedExistingGrantCanBeReconfirmedWithoutReplacingSavedIdentity() passed after 0.008 seconds.",
+          "✔ Test staleRecoveryDisconnectDoesNotStopOrClearAnotherProfile() passed after 0.003 seconds.",
+          "✔ Test replacementBetweenInitialReadAndStopIsNotDisconnected() passed after 0.003 seconds.",
+          "✔ Test replacementWhileRemoteDisconnectIsPendingCannotBeCleared(kind:) with 2 test cases passed after 0.006 seconds.",
+          "✔ Test exactCompletedDisconnectRetainsProvisioningAndDoesNotAlterLocalGrant() passed after 0.003 seconds.",
+          "✔ Test newlyCompletedOrCreatedLoginIsNotClearedByAnEarlierDisconnect(kind:) with 2 test cases passed after 0.006 seconds.",
+          "✔ Test olderStatusDoesNotInventUnavailableGrantEvidence() passed after 0.001 seconds."
+        ]
+      },
+      {
+        "suite": "Native ChatGPT connection recovery follows the exact saved grant",
+        "status": "passed",
+        "seconds": 0.086,
+        "output": "✔ Suite \"Native ChatGPT connection recovery follows the exact saved grant\" passed after 0.086 seconds.",
+        "tests": [
+          "✔ Test removedGrantOpensRecoveryAndNeverSubstitutesAnotherSameNamedSelection() passed after 0.019 seconds.",
+          "✔ Test openingTheConnectionUsesItsBoundProfileEvenWhenAnotherProfileIsActive() passed after 0.006 seconds.",
+          "✔ Test editingAChangedExistingGrantOpensTheExactSelectionAndClearsAnObsoleteStartError() passed after 0.007 seconds.",
+          "✔ Test failedStatusShowsItsErrorWithoutCreatingAnUnboundGrantWorkflow() passed after 0.004 seconds.",
+          "✔ Test successfulExplicitStatusRefreshResumesObservationAfterAnOldGrantError() passed after 0.003 seconds.",
+          "✔ Test aGrantFailureRemainsVisibleUntilAnExplicitSuccessfulRetryReplacesIt() passed after 0.006 seconds.",
+          "✔ Test failedDisconnectKeepsTheOldPairingAndDoesNotBeginAnotherLogin() passed after 0.003 seconds.",
+          "✔ Test successfulExplicitResetOpensAChooserWithoutRebindingOrChangingSavedGrants() passed after 0.004 seconds.",
+          "✔ Test aConfirmationForAnEarlierProfileCannotDisconnectTheNowCurrentLogin() passed after 0.005 seconds.",
+          "✔ Test anOlderAgentWithoutScopedDisconnectRequiresAnUpdateBeforeRecovery() passed after 0.008 seconds.",
+          "✔ Test anExplicitReplacementChoiceOpensChatGPTSignInWithoutGrantingOrStartingIt() passed after 0.008 seconds.",
+          "✔ Test aSelectionRemovedBeforeTheRecoverySheetClosesCannotBeReactivated() passed after 0.007 seconds."
+        ]
+      }
+    ],
+    "output": "✘ Test run with 481 tests in 70 suites failed after 981.942 seconds with 207 issues.",
+    "comparisonWithPrior": {
+      "sourceCommit": "36447d93482739c34ee4c01068498499f687aa47",
+      "runID": 48246895720,
+      "tests": 460,
+      "suites": 68,
+      "issues": 207,
+      "sameFailedSuiteNamesAndPerSuiteIssueCounts": true,
+      "scope": "Comparison of failed suite names and issue counts, not a causal proof or a comparison with original main."
+    },
+    "rawJobLogSHA256": "ab915d166a4e0f8f2c1e1b4bd8c0482e11e4064a4e27a79b4754aa297b283c80"
+  },
+  "package": {
+    "archive": "Vauldy-Graphit-Preview.zip",
+    "archiveSHA256": "745bddbd982abf167b5f51c05d0b2a6591c286ee4ab54b0cad8c367522527675",
+    "bundledPNGMatchesSource": true,
+    "generatedICNSSHA256": "6cfa8315df104706d4b9a7d3a1485c1a4700999938da92080aa025dc9e615fd4",
+    "packageLockSHA256": "8bf982080fd53dce82960cf25590844d54fbdd129b78057d7e61bc83aaaf8e1a",
+    "productVersion": "0.15.3",
+    "products": {
+      "vauldy-local": {
+        "sha256": "340d04f92b500679d7cb184f711a774d1938ac207f4b6104a879b13eb1c2b457",
+        "version": "vauldy-local 0.15.3"
+      },
+      "vauldy-mcp": {
+        "sha256": "3c5fe91d7e10d50dab2b91dffdbe86d2ccf19d2a88e6d22cfdb35d5e08816a54",
+        "version": "vauldy-mcp 0.15.3"
+      },
+      "vauldy-mcp-http": {
+        "sha256": "a34db04eda0cd6ee963b15b0bca8ed08be56e79631e9ab9a38d8fcf82d9ef2ce",
+        "version": "vauldy-mcp-http 0.15.3"
+      },
+      "vauldy-mcp-setup": {
+        "sha256": "5f5826c85765f388e70b034229a762efc34c210a7da9e2274b5c148cda332572",
+        "version": "vauldy-mcp-setup 0.15.3"
+      },
+      "vauldy-mcp-status": {
+        "sha256": "31605ef92a581acd4c4ccddf13031fec4a7771027cf453ace96c3b31d38e17f7",
+        "version": "vauldy-mcp-status 0.15.3"
+      },
+      "vauldy-relay": {
+        "sha256": "02168e8fb047e31576ff3cb2d3fc35ca39de2e57c5ab37df337265837ab38e48",
+        "version": "vauldy-relay 0.15.3"
+      }
+    },
+    "serverBuildID": "macho.19c0e535d6a33f7aa6fa5fdf39c3b091",
+    "sourceCommit": "70e8a64e7a4f546c4c487fc508aa4f9676111b98",
+    "sourceIconPNGSHA256": "2f03950d2ecaf64ca754b672072ff0ff3077c1ef91545dc9c970cbc8b36f9ae0",
+    "testedProgramsMatchArchive": true
+  },
+  "releaseManifest": {
+    "architectures": [
+      "arm64"
+    ],
+    "buildMode": "release",
+    "documentStorage": "json-or-sqlite",
+    "manifestVersion": 1,
+    "minimumMacOS": "14.0",
+    "packageLockSHA256": "8bf982080fd53dce82960cf25590844d54fbdd129b78057d7e61bc83aaaf8e1a",
+    "productVersion": "0.15.3",
+    "products": {
+      "vauldy-local": "Resources/vauldy-local",
+      "vauldy-mcp": "Resources/vauldy-mcp",
+      "vauldy-mcp-http": "Resources/vauldy-mcp-http",
+      "vauldy-mcp-setup": "MacOS/vauldy-mcp-setup",
+      "vauldy-mcp-status": "Resources/Vauldy MCP Status.app/Contents/MacOS/vauldy-mcp-status",
+      "vauldy-relay": "Resources/vauldy-relay"
+    },
+    "serverBuildID": "macho.19c0e535d6a33f7aa6fa5fdf39c3b091",
+    "softwareCompatibilityEpoch": 2,
+    "sourceCommit": "70e8a64e7a4f546c4c487fc508aa4f9676111b98",
+    "swift": "Apple Swift version 6.2.4 (swiftlang-6.2.4.1.4 clang-1700.6.4.2)\nTarget: arm64-apple-macosx15.0",
+    "tools": [
+      "compare_contract_versions",
+      "extract_document_fields",
+      "get_deadline_overview",
+      "get_document_inventory",
+      "get_topic_overview",
+      "get_vault_status",
+      "list_documents",
+      "read_document",
+      "search_documents"
+    ],
+    "xcode": "Xcode 26.3\nBuild version 17C529"
+  },
+  "download": {
+    "filename": "Vauldy-MCP-0.15.3-macOS-arm64.zip",
+    "bytes": 22724812,
+    "sha256": "745bddbd982abf167b5f51c05d0b2a6591c286ee4ab54b0cad8c367522527675",
+    "checks": {
+      "outerCRC": true,
+      "innerCRC": true,
+      "outerDigest": true,
+      "manifestMatches": true,
+      "allSixProgramHashesMatch": true,
+      "iconMatches": true
+    },
+    "artifactID": 16374685226,
+    "artifactBytes": 22730883,
+    "artifactSHA256": "1279924643bfba8bfd09da98ea353f9a147c1bac7274b09b3f94f416cbd07dae",
+    "artifactExpires": "2026-12-17T06:35:49Z",
+    "artifactURL": "https://github.com/marcomeisen/vauldy_mcp/actions/runs/48487244631/artifacts/16374685226"
+  },
+  "scope": {
+    "isolatedSyntheticData": true,
+    "productionDocumentsInspected": false,
+    "productionMacUpdatedByAgent": false,
+    "realTargetChatVerified": false,
+    "productionReady": false,
+    "userMacTest": "deferred_by_user"
+  }
+}

@@ -323,7 +323,7 @@ extension SetupModel {
     func updateQualityReview(_ document: VaultDocument, reportID: UUID?) {
         if let index = documents.firstIndex(where: { $0.id == document.id }) {
             documents[index] = document
-            documents.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            documents = LocalDocumentName.sorted(documents)
         }
         guard let reportID, var report = importReport, report.id == reportID else { return }
         for index in report.items.indices where report.items[index].documentID == document.id {

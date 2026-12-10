@@ -21,7 +21,7 @@ struct SetupDocumentAnalysisView: View {
                                     if let openEvidence {
                                         Button("Beleg auf Seite \(field.page) ansehen") { openEvidence(field) }
                                             .font(.caption)
-                                            .accessibilityLabel("Beleg für \(label(field.role)) in \(document.title) auf Seite \(field.page) ansehen")
+                                            .accessibilityLabel("Beleg für \(label(field.role)) in \(LocalDocumentName(document).value) auf Seite \(field.page) ansehen")
                                     } else {
                                         Text("Quelle: Seite \(field.page)").font(.caption).foregroundStyle(.secondary)
                                     }

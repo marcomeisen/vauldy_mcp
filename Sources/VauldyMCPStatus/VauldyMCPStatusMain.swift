@@ -68,7 +68,7 @@ import VauldyMCPRuntime
         let good = !managementError && !profiles.isEmpty && profiles.allSatisfy(\.enabled) && states.allSatisfy { $0.running && !$0.restartRequired }
         item?.button?.title = good ? " Vauldy ✓" : " Vauldy"
         item?.button?.image = NSImage(systemSymbolName: good ? "checkmark.shield" : (profiles.contains(where: { !$0.enabled }) ? "pause.circle" : "circle.dotted"), accessibilityDescription: title)
-        item?.button?.contentTintColor = good ? .systemGreen : .labelColor
+        item?.button?.contentTintColor = .labelColor
         item?.button?.toolTip = "Vauldy · " + title
         item?.button?.setAccessibilityLabel("Vauldy · " + title)
         if !tracking { rebuildMenu() }

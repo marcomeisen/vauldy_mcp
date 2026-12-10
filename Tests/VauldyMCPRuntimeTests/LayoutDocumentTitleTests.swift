@@ -33,14 +33,14 @@ struct LayoutDocumentTitleTests {
             line("Fahrrad und Zubehör", y: 0.767, height: 0.028),
             line("Kundenreferenz", y: 0.67),
         ] + body
-        #expect(resolve(lines).value == "Rechnung Fahrrad und Zubehör – Aussteller unbekannt")
+        #expect(resolve(lines).value == "Rechnung Fahrrad und Zubehör")
     }
 
     @Test func recurringMarginsAndLaterHeadingsDoNotReplaceOpeningTitle() {
         let running = line("Vertrag", y: 0.94, height: 0.03)
         let lines = [running, line("Mitteilung", y: 0.73, height: 0.03)] + body
         let title = resolve(lines, later: [.init(number: 2, lines: [running, line("Rechnung", y: 0.81)])])
-        #expect(title.value == "Mitteilung – Aussteller unbekannt")
+        #expect(title.value == "Mitteilung")
     }
 
     @Test func comparableConflictingHeadingsYieldNeutralTitle() {
@@ -59,7 +59,7 @@ struct LayoutDocumentTitleTests {
             line("Anschreiben zum Dyr", y: 0.82, height: 0.040, confidence: 0.42),
             line("Rechnung", y: 0.71, height: 0.027),
         ] + body
-        #expect(resolve(lines).value == "Rechnung – Aussteller unbekannt")
+        #expect(resolve(lines).value == "Rechnung")
     }
 
     @Test func knownTitleInTableDoesNotBecomeDocumentType() {
@@ -80,7 +80,7 @@ struct LayoutDocumentTitleTests {
                                          quote: heading, origin: .documentHeading)
         let card = BaseDocumentOverview(pages: [1], kind: .insuranceNotice, kindEvidence: evidence)
         #expect(DocumentTitlePolicy.retainedTypeTitle(heading + " – Fwd: Weiterleitung", analysis: card)
-                    == "Versicherungsschein – Aussteller unbekannt")
+                    == "Versicherungsschein")
         #expect(DocumentTitlePolicy.retainedTypeTitle("Vertrag wird gekündigt", analysis: card) == nil)
         #expect(DocumentTitlePolicy.retainedTypeTitle("Dokument – Aussteller unbekannt", analysis: card) == nil)
     }
@@ -121,6 +121,26 @@ struct LayoutDocumentTitleTests {
             wrongText.ocrText = wrongText.ocrText.replacingOccurrences(of: "Beitragsmitteilung", with: "Andere Bezeichnung")
             let analysis = try await LocalRuleBasedDocumentAnalyzer().analyze(pages: wrongText.baseAnalysisPages)
             #expect(!wrongText.resolvedTitle(using: analysis).usesLayout)
+        }
+    }
+
+    @Test(arguments: ["Gegenstand: Fahrradreparatur", "Leistung: Fahrradreparatur"])
+    func layoutPreservesAcceptedSubjectAndRepairsLegacyDisplayWithoutOCR(_ heading: String) async throws {
+        try await baseStore { root, store in
+            let original = root.appendingPathComponent("Scan_002.pdf")
+            try Data("synthetic original".utf8).write(to: original)
+            let lines = [line(heading, y: 0.71), line("Guten Tag,", y: 0.65)] + body
+            let id = try await LocalImportService(store: store, ocr: LayoutTitleOCR(lines: lines))
+                .importFile(original).documentID
+            let imported = try #require(try await store.document(id: id))
+            #expect(imported.generatedTitle == "Fahrradreparatur")
+            #expect(imported.currentBaseAnalysis?.documents.first?.subject?.quote == heading)
+            #expect(imported.currentBaseAnalysis?.documents.first?.issuer == nil)
+            let legacy = try await store.saveGeneratedTitle("Dokument – Aussteller unbekannt", expected: imported)
+            let snapshot = try Data(contentsOf: store.snapshotURL)
+            #expect(LocalDocumentName(legacy).value == "Fahrradreparatur")
+            #expect(!LocalDocumentName(legacy).usesFilename)
+            #expect(try Data(contentsOf: store.snapshotURL) == snapshot)
         }
     }
 

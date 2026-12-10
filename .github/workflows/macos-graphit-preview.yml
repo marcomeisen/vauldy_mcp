@@ -1,0 +1,314 @@
+name: Vauldy Graphit preview
+
+on:
+  push:
+    branches:
+      - feature/vereinfachter-ux-flow
+    paths:
+      - '.github/workflows/macos-graphit-preview.yml'
+      - 'Sources/**'
+      - 'Tests/**'
+      - 'Package.swift'
+      - 'Package.resolved'
+      - 'scripts/mcp/**'
+      - 'assets/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vauldy-graphit-preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  graphit-preview:
+    name: Targeted checks and fresh ad-hoc Graphit package
+    if: github.repository == 'marcomeisen/vauldy_mcp' && github.ref == 'refs/heads/feature/vereinfachter-ux-flow'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      PYTHONUNBUFFERED: '1'
+      VAULDY_GRAPHIT_OUTPUT: /tmp/vauldy-graphit-${{ github.run_id }}-${{ github.run_attempt }}
+      VAULDY_GRAPHIT_TEST_FILTER: '(DocumentTitleTests|LayoutDocumentTitleTests|OpeningPageTitleTests|SetupDocumentNameTests|SetupDocumentGuidanceTests|SetupDocumentTimestampTests|SetupImportSelectionTests|SetupSimpleFlowTests|SetupGrantRecoveryTests|SetupConnectionRecoveryTests|RelayGrantRecoveryTests|RelayConnectionTests|RelayKeychainInteractionTests|RelayPendingSignInTests|MCPCompanionStateTests|InventoryWorkflowTests|MCPPrivacyBoundaryTests)'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out the exact branch commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Record the clean source and native toolchain
+        id: source
+        run: |
+          set -euo pipefail
+          mkdir -p "$VAULDY_GRAPHIT_OUTPUT/logs"
+          {
+            sw_vers
+            xcodebuild -version
+            swift --version
+            git rev-parse HEAD
+            shasum -a 256 Package.resolved
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+            test -z "$(git status --porcelain)"
+          } 2>&1 | tee "$VAULDY_GRAPHIT_OUTPUT/logs/toolchain.log"
+
+      # This runs the title, grant recovery and nearby setup contracts, not the
+      # full OCR corpus. macos-ux-check.yml still runs independently on source pushes.
+      - name: Run targeted title, layout, setup and grant recovery contracts
+        id: targeted
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          swift test --disable-sandbox --disable-automatic-resolution --jobs 4 --no-parallel \
+            --filter "$VAULDY_GRAPHIT_TEST_FILTER" \
+            2>&1 | tee "$VAULDY_GRAPHIT_OUTPUT/logs/targeted-swift-tests.log"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+
+          log = Path(os.environ['VAULDY_GRAPHIT_OUTPUT']) / 'logs/targeted-swift-tests.log'
+          assert re.search(r'Test run with [1-9][0-9]* tests?\b', log.read_text()), 'No targeted Swift tests ran'
+          PY
+          git diff --exit-code -- Package.resolved
+
+      # Keep the actual package reviewable if an unchanged test reports a failure.
+      # Failed checks still fail the job; no continue-on-error or expectation edits.
+      - name: Build all shipped programs and a fresh ad-hoc package
+        id: package
+        if: always() && steps.source.outcome == 'success'
+        timeout-minutes: 22
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/package.py \
+            --output "$VAULDY_GRAPHIT_OUTPUT/package" \
+            --name Vauldy-Graphit-Preview \
+            --identity - \
+            2>&1 | tee "$VAULDY_GRAPHIT_OUTPUT/logs/package.log"
+
+      - name: Check packaged stdio with synthetic documents
+        id: stdio
+        if: always() && steps.package.outcome == 'success'
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/smoke_test.py \
+            "$VAULDY_GRAPHIT_OUTPUT/package/Vauldy-Graphit-Preview.app/Contents/Resources/vauldy-mcp" \
+            2>&1 | tee "$VAULDY_GRAPHIT_OUTPUT/logs/stdio-smoke.log"
+
+      - name: Check title maintenance through the packaged CLI and MCP
+        id: titles
+        if: always() && steps.package.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/title_smoke_test.py \
+            "$VAULDY_GRAPHIT_OUTPUT/package/Vauldy-Graphit-Preview.app/Contents/Resources/vauldy-local" \
+            "$VAULDY_GRAPHIT_OUTPUT/package/Vauldy-Graphit-Preview.app/Contents/Resources/vauldy-mcp" \
+            2>&1 | tee "$VAULDY_GRAPHIT_OUTPUT/logs/title-smoke.log"
+
+      - name: Check native startup against an isolated synthetic archive
+        id: startup
+        if: always() && steps.package.outcome == 'success'
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          python3 scripts/mcp/setup_startup_smoke_test.py \
+            "$VAULDY_GRAPHIT_OUTPUT/package/Vauldy-Graphit-Preview.app" \
+            2>&1 | tee "$VAULDY_GRAPHIT_OUTPUT/logs/setup-startup.log"
+
+      - name: Verify the tested programs, icon, ZIP and source provenance
+        id: provenance
+        if: always() && steps.package.outcome == 'success'
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          git diff --exit-code -- Package.resolved
+          python3 - <<'PY' 2>&1 | tee "$VAULDY_GRAPHIT_OUTPUT/logs/package-provenance.log"
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import plistlib
+          import shutil
+          import subprocess
+          import zipfile
+
+          def sha256(path):
+              digest = hashlib.sha256()
+              with path.open('rb') as stream:
+                  for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                      digest.update(chunk)
+              return digest.hexdigest()
+
+          def capture(*command):
+              return subprocess.check_output(command, text=True, timeout=15).strip()
+
+          output = Path(os.environ['VAULDY_GRAPHIT_OUTPUT']) / 'package'
+          app = output / 'Vauldy-Graphit-Preview.app'
+          manifest_path = app / 'Contents/Resources/release.json'
+          manifest = json.loads(manifest_path.read_text())
+          assert capture('git', 'rev-parse', 'HEAD') == os.environ['GITHUB_SHA']
+          assert not capture('git', 'status', '--porcelain'), 'Source checkout changed during verification'
+          assert manifest['sourceCommit'] == os.environ['GITHUB_SHA'], 'Package commit differs from the checked commit'
+          assert manifest['buildMode'] == 'release', 'Package must contain a fresh release build'
+          assert manifest['architectures'] == ['arm64'], 'Unexpected preview architecture'
+          assert manifest['minimumMacOS'] == '14.0', 'Unexpected deployment target'
+          assert manifest['packageLockSHA256'] == sha256(Path('Package.resolved'))
+          expected_products = {'vauldy-mcp-setup', 'vauldy-mcp', 'vauldy-local',
+                               'vauldy-mcp-http', 'vauldy-relay', 'vauldy-mcp-status'}
+          assert set(manifest['products']) == expected_products, 'Incomplete shipped program set'
+
+          products = {}
+          compared_files = [manifest_path, app / 'Contents/Info.plist']
+          for name, relative in manifest['products'].items():
+              executable = app / 'Contents' / relative
+              assert executable.is_file() and os.access(executable, os.X_OK), f'Missing executable: {name}'
+              version = capture(str(executable), '--version')
+              assert version == f"{name} {manifest['productVersion']}", f'Packaged version mismatch: {name}'
+              products[name] = {'sha256': sha256(executable), 'version': version}
+              compared_files.append(executable)
+          server = app / 'Contents/Resources/vauldy-mcp'
+          build = json.loads(capture(str(server), '--build-info'))
+          assert build['buildID'] == manifest['serverBuildID']
+          assert build['productVersion'] == manifest['productVersion']
+          assert build['softwareCompatibilityEpoch'] == manifest['softwareCompatibilityEpoch']
+          assert build['tools'] == manifest['tools']
+
+          source_icon_hash = sha256(Path('assets/app-icon/Vauldy.png'))
+          bundled_png = app / 'Contents/Resources/Vauldy.png'
+          assert sha256(bundled_png) == source_icon_hash, 'Bundled logo PNG differs from current source'
+          compared_files.append(bundled_png)
+          icon_hash = None
+          for bundle in (app, app / 'Contents/Resources/Vauldy MCP Status.app'):
+              info_path = bundle / 'Contents/Info.plist'
+              info = plistlib.loads(info_path.read_bytes())
+              assert info['CFBundleShortVersionString'] == manifest['productVersion']
+              assert info['LSMinimumSystemVersion'] == manifest['minimumMacOS']
+              icon = bundle / 'Contents/Resources' / info['CFBundleIconFile']
+              icon_bytes = icon.read_bytes()
+              assert icon_bytes[:4] == b'icns' and int.from_bytes(icon_bytes[4:8], 'big') == len(icon_bytes), 'Invalid generated ICNS container'
+              if icon_hash is None:
+                  icon_hash = sha256(icon)
+              else:
+                  assert sha256(icon) == icon_hash, 'Setup and status bundles have different generated icons'
+              compared_files.extend([info_path, icon])
+
+          archive = output / 'Vauldy-Graphit-Preview.zip'
+          archive_hash = sha256(archive)
+          assert (output / 'SHA256SUMS').read_text() == f'{archive_hash}  {archive.name}\n'
+          with zipfile.ZipFile(archive) as zipped:
+              for file in compared_files:
+                  archived = zipped.read(str(file.relative_to(output)))
+                  assert hashlib.sha256(archived).hexdigest() == sha256(file), f'ZIP differs from tested file: {file.name}'
+
+          shutil.copyfile(manifest_path, output / 'release.json')
+          evidence = {
+              'sourceCommit': manifest['sourceCommit'], 'productVersion': manifest['productVersion'],
+              'serverBuildID': manifest['serverBuildID'], 'packageLockSHA256': manifest['packageLockSHA256'],
+              'archive': archive.name, 'archiveSHA256': archive_hash,
+              'sourceIconPNGSHA256': source_icon_hash, 'bundledPNGMatchesSource': True,
+              'generatedICNSSHA256': icon_hash, 'testedProgramsMatchArchive': True, 'products': products,
+          }
+          (output / 'package-provenance.json').write_text(json.dumps(evidence, indent=2, sort_keys=True) + '\n')
+          print(json.dumps(evidence, indent=2, sort_keys=True))
+          PY
+
+      - name: Record this run's limited verification scope and actual outcomes
+        if: always()
+        env:
+          VAULDY_SOURCE_RESULT: ${{ steps.source.outcome }}
+          VAULDY_TARGETED_RESULT: ${{ steps.targeted.outcome }}
+          VAULDY_PACKAGE_RESULT: ${{ steps.package.outcome }}
+          VAULDY_STDIO_RESULT: ${{ steps.stdio.outcome }}
+          VAULDY_TITLES_RESULT: ${{ steps.titles.outcome }}
+          VAULDY_STARTUP_RESULT: ${{ steps.startup.outcome }}
+          VAULDY_PROVENANCE_RESULT: ${{ steps.provenance.outcome }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          output = Path(os.environ['VAULDY_GRAPHIT_OUTPUT']) / 'package'
+          output.mkdir(parents=True, exist_ok=True)
+          checks = {
+              'source': os.environ['VAULDY_SOURCE_RESULT'],
+              'targetedSwift': os.environ['VAULDY_TARGETED_RESULT'],
+              'package': os.environ['VAULDY_PACKAGE_RESULT'],
+              'stdio': os.environ['VAULDY_STDIO_RESULT'],
+              'titleMaintenance': os.environ['VAULDY_TITLES_RESULT'],
+              'nativeStartup': os.environ['VAULDY_STARTUP_RESULT'],
+              'provenance': os.environ['VAULDY_PROVENANCE_RESULT'],
+          }
+          status = {
+              'kind': 'ad-hoc-graphit-preview', 'sourceCommit': os.environ['GITHUB_SHA'],
+              'runURL': f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}",
+              'runAttempt': os.environ['GITHUB_RUN_ATTEMPT'], 'productionReady': False,
+              'targetedTestFilter': os.environ['VAULDY_GRAPHIT_TEST_FILTER'],
+              'previewChecks': checks,
+              'allPreviewChecksPassed': all(value == 'success' for value in checks.values()),
+              'fullRegression': {
+                  'status': 'not-run-by-this-workflow',
+                  'workflow': '.github/workflows/macos-ux-check.yml',
+                  'requiredSourceCommit': os.environ['GITHUB_SHA'],
+                  'historicalResultReused': False,
+              },
+          }
+          (output / 'verification.json').write_text(json.dumps(status, indent=2, sort_keys=True) + '\n')
+          notice = (
+              '# Vauldy Graphit Preview\n\n'
+              'Dieses ARM64-Paket ist ad-hoc signiert und nicht notarisiert. '
+              'Es dient der Prüfung des Graphit-Entwurfs, nicht als freigegebenes Kundenrelease.\n\n'
+              f"Geprüfter Quellstand: `{status['sourceCommit']}`.\n\n"
+              'Dieser Lauf prüft gezielt Titel, Layout, Einrichtung und die Wiederaufnahme einer blockierten Freigabe sowie '
+              'Paketbau, reale stdio, Titelpflege, nativen Start und Paketherkunft. '
+              'Alle Dokumente und Bestände der Prüfungen sind synthetisch und isoliert.\n\n'
+              'Die vollständige Regression läuft bei Quelländerungen getrennt in macos-ux-check.yml. '
+              'Ihr Ergebnis muss für denselben Commit geprüft werden. Historische Ergebnisse '
+              'vom 07.12.2026 werden hier weder als aktueller Erfolg noch als aktueller Fehler übernommen.\n\n'
+              'Ein vorhandenes ZIP bedeutet nicht, dass alle Prüfungen bestanden haben. '
+              'Die folgenden Ergebnisse und verification.json gehören zu genau diesem Lauf. '
+              'Eine visuelle Abnahme, eine echte Zielchat-Nutzung und eine Kundenrelease-Abnahme '
+              'werden dadurch nicht behauptet.\n\n'
+              '| Prüfung | Ergebnis |\n| --- | --- |\n'
+              + ''.join(f'| {name} | {result} |\n' for name, result in checks.items())
+          )
+          (output / 'PREVIEW-STATUS.md').write_text(notice)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(notice)
+          PY
+
+      # ZIP preserves executable bits and ad-hoc signatures. Failure evidence stays
+      # alongside the artifact; this workflow never installs, pairs or publishes.
+      - name: Upload the preview and its explicit verification record
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vauldy-graphit-preview-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.VAULDY_GRAPHIT_OUTPUT }}/package/Vauldy-Graphit-Preview.zip
+            ${{ env.VAULDY_GRAPHIT_OUTPUT }}/package/SHA256SUMS
+            ${{ env.VAULDY_GRAPHIT_OUTPUT }}/package/release.json
+            ${{ env.VAULDY_GRAPHIT_OUTPUT }}/package/package-provenance.json
+            ${{ env.VAULDY_GRAPHIT_OUTPUT }}/package/verification.json
+            ${{ env.VAULDY_GRAPHIT_OUTPUT }}/package/PREVIEW-STATUS.md
+          if-no-files-found: warn
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload logs even after a failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vauldy-graphit-preview-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.VAULDY_GRAPHIT_OUTPUT }}/logs/
+          if-no-files-found: warn
+          retention-days: 14
