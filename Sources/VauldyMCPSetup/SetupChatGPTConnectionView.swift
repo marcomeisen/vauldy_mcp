@@ -12,7 +12,14 @@ struct SetupChatGPTConnectionView: View {
     @State private var resumeProfile: MCPAccessProfile?
 
     private var state: MCPCompanionState { model.simpleReadiness }
-    private var working: Bool { model.busy || model.relayRefreshing }
+    private var working: Bool { model.busy || model.relayRefreshing || model.importing }
+    private var selectionConfirmed: Bool {
+        guard let profile = model.activeConnection, !model.relayNeedsNewConnection else { return false }
+        if model.relayState.paired || model.relayState.pairID != nil,
+           model.relayState.profileID != profile.connectionID { return false }
+        return profile.enabled && profile.acknowledgedCloudDisclosure
+            && !profile.allowedDocumentIDs.isEmpty && !model.relayState.grantNeedsUpdate
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -21,7 +28,12 @@ struct SetupChatGPTConnectionView: View {
                     .font(SetupDesign.title)
                 Text(state.detail).foregroundStyle(SetupDesign.secondary)
             }
-            if let profile = model.activeConnection {
+            SetupChatGPTSteps(selectionConfirmed: selectionConfirmed, macConnected: state.phase == .configured)
+            if model.relayNeedsNewConnection {
+                recovery(title: "Die bisherige Dokumentfreigabe ist nicht mehr verfügbar.",
+                    detail: "Die gespeicherte Anmeldung kann diese Auswahl nicht mehr verwenden. Richte eine neue Verbindung mit einer ausdrücklich bestätigten Auswahl ein.",
+                    action: "Verbindung neu einrichten", perform: model.openRelayConnection)
+            } else if let profile = model.activeConnection {
                 Label("\(SetupText.documents(profile.allowedDocumentIDs.count)) für \(profile.connectionName) ausgewählt", systemImage: "doc.text")
                     .font(.callout)
                 content
@@ -62,7 +74,9 @@ struct SetupChatGPTConnectionView: View {
             firstQuestion
         case .signInRequired:
             VStack(alignment: .leading, spacing: 14) {
-                Text("Die Anmeldung öffnet sich in deinem Browser. Danach kehrst du hierher zurück.")
+                Text("1. Öffne die Anmeldung mit dem Button unten.")
+                Text("2. Melde dich im Browser an und gib den hier angezeigten Bestätigungscode ein.")
+                Text("3. Kehre zu Vauldy zurück. Die Ansicht zeigt dir den nächsten Schritt.")
                 Text("ChatGPT kann angeforderte Inhalte aus deiner bestätigten Auswahl lesen und verarbeiten. Neue Dokumente bleiben bis zu deiner Freigabe lokal.")
                     .font(.callout).foregroundStyle(SetupDesign.secondary)
                 Button("Mit ChatGPT anmelden", systemImage: "arrow.up.right", action: model.startSimpleSignIn)
@@ -81,15 +95,13 @@ struct SetupChatGPTConnectionView: View {
         case .keychainApprovalRequired:
             recovery(title: "Einmal am Mac bestätigen", detail: "Erlaube dem Vauldy-Verbindungsdienst den Zugriff auf die gespeicherte Anmeldung. „Abbrechen“ lässt die Verbindung gespeichert.", action: "Mac-Freigabe bestätigen", perform: model.authorizeRelay)
         case .serviceStopped:
-            recovery(title: "Verbindung fortsetzen", detail: "Deine Anmeldung und Auswahl sind gespeichert. Starte die Verbindung auf diesem Mac wieder.", action: "Verbindung fortsetzen", perform: model.startRelay)
+            recovery(title: "Verbinde jetzt diesen Mac.", detail: "Deine Anmeldung und Dokumentauswahl sind gespeichert. Starte den Dienst, damit ChatGPT Dokumente von diesem Mac anfragen kann.", action: "Mac verbinden", perform: model.startRelay)
         case .paused:
             recovery(title: "Zugriff pausiert", detail: "Deine Auswahl bleibt erhalten. Setze den Zugriff fort, wenn ChatGPT sie wieder lesen darf.", action: "Zugriff fortsetzen") {
                 resumeProfile = model.activeConnection
             }
         case .noDocuments, .grantConfirmationRequired:
-            recovery(title: "Dokumentauswahl prüfen", detail: "Bestätige die Auswahl, die ChatGPT verwenden darf.", action: "Auswahl öffnen") {
-                if let profile = model.activeConnection { model.startInventoryWorkflow(profile: profile) }
-            }
+            recovery(title: "Bestätige zuerst deine Dokumentauswahl.", detail: "Prüfe, welche Dokumente ChatGPT verwenden darf. Danach führt Vauldy dich hier weiter.", action: "Dokumentauswahl prüfen", perform: model.editRelayGrant)
         case .serviceNotConfigured:
             recovery(title: "Der Verbindungszugang fehlt noch.", detail: "Der private Zugang für ChatGPT ist auf diesem Mac noch nicht eingerichtet. Deine Dokumentauswahl ist gespeichert.", action: "Verbindungshilfe öffnen") {
                 model.finishSimpleSetup(); model.section = .oauth
@@ -141,7 +153,12 @@ struct SetupChatGPTConnectionView: View {
                 HStack(spacing: 10) { questionActions }
                 VStack(alignment: .leading, spacing: 10) { questionActions }
             }
-            Text("Wähle Vauldy in ChatGPT aus und füge die Frage dort ein. Prüfe anschließend die genannten Quellen. Die Antwort erscheint in ChatGPT.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("1. Öffne einen Chat in ChatGPT.")
+                Text("2. Wähle in diesem Chat das Plugin „Vauldy“ aus.")
+                Text("3. Füge die kopierte Frage ein und sende sie ab.")
+            }.font(.callout)
+            Text("Die Antwort erscheint in ChatGPT. Prüfe die genannten Dokumente und Seiten. Erst eine Antwort aus diesem Chat bestätigt, dass der Zugriff dort funktioniert.")
                 .font(.callout).foregroundStyle(SetupDesign.secondary)
             Label("Der Mac muss eingeschaltet und mit dem Internet verbunden sein.", systemImage: "desktopcomputer")
                 .font(.callout).foregroundStyle(SetupDesign.secondary)
@@ -156,7 +173,9 @@ struct SetupChatGPTConnectionView: View {
     }
 
     @ViewBuilder private var questionActions: some View {
-        Button("ChatGPT öffnen", systemImage: "arrow.up.right", action: model.openChatGPT)
+        Button("Frage kopieren und ChatGPT öffnen", systemImage: "arrow.up.right") {
+            model.copyFirstQuestion(); questionCopied = true; model.openChatGPT()
+        }
             .buttonStyle(SetupPrimaryButtonStyle())
             .accessibilityIdentifier("simple-open-chatgpt")
         Button(questionCopied ? "Frage kopiert" : "Frage kopieren") {
@@ -171,6 +190,30 @@ struct SetupChatGPTConnectionView: View {
             Button(action, action: perform).buttonStyle(SetupPrimaryButtonStyle()).disabled(working)
         }
         .padding(20).setupPanel()
+    }
+}
+
+/// Shows local prerequisites without claiming a successful response in ChatGPT.
+struct SetupChatGPTSteps: View {
+    let selectionConfirmed: Bool
+    let macConnected: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            step(1, "Dokumentauswahl bestätigen", complete: selectionConfirmed)
+            step(2, "Mac mit ChatGPT verbinden", complete: selectionConfirmed && macConnected)
+            step(3, "Vauldy in ChatGPT auswählen und eine Frage stellen", complete: false)
+        }.font(.callout)
+    }
+
+    private func step(_ number: Int, _ title: String, complete: Bool) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: complete ? "checkmark.circle.fill" : "\(number).circle")
+        }
+        .foregroundStyle(complete ? SetupDesign.text : SetupDesign.secondary)
+        .accessibilityLabel("Schritt \(number): \(title)\(complete ? ", erledigt" : "")")
     }
 }
 
@@ -202,21 +245,21 @@ extension SetupModel {
         Task {
             defer { busy = false }
             do {
-                let current = try await relayControl.request(.init(.status))
+                let current = try await requestRelay(.init(.status))
                 relayState = current.state; relayRunning = current.state.running
                 if let error = current.error { relayError = error; return }
                 // The browser may have completed while this view was open.
                 guard !current.state.paired else { simplePairingCode = ""; simplePairingID = nil; return }
                 var cancel = RelayUIRequest(.cancelPendingSignIn, profileID: profile.connectionID)
                 cancel.expectedPairID = expectedPairID
-                let cleared = try await relayControl.request(cancel)
+                let cleared = try await requestRelay(cancel)
                 relayState = cleared.state; relayRunning = cleared.state.running
                 if let error = cleared.error { relayError = error; return }
                 simplePairingID = nil
                 simplePairingCode = Self.newPairingCode()
                 var request = RelayUIRequest(.begin, profileID: profile.connectionID, revision: profile.revision)
                 request.pairingCodeHash = Self.pairingHash(simplePairingCode)
-                let result = try await relayControl.request(request)
+                let result = try await requestRelay(request)
                 relayState = result.state; relayRunning = result.state.running
                 relayError = result.error ?? ""
                 if result.error == nil, result.authorizationURL != nil { simplePairingID = result.state.pairID }

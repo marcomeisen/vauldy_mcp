@@ -73,7 +73,10 @@ struct SetupView: View {
         .sheet(isPresented: $model.showingInstallation, onDismiss: model.installationWizardDismissed) {
             SoftwareInstallationWizard(model: model)
         }
-        .sheet(isPresented: $model.showingSetup) { SetupWizardView(model: model) }
+        .sheet(isPresented: $model.showingSetup, onDismiss: model.setupWizardDismissed) { SetupWizardView(model: model) }
+        .sheet(isPresented: $model.showingRelayRecovery, onDismiss: model.relayRecoveryDismissed) {
+            SetupRelayRecoveryView(model: model)
+        }
         .sheet(isPresented: $showingPendingApproval) {
             ScrollViewReader { scroll in
                 ScrollView {

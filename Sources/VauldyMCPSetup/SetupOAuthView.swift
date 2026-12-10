@@ -6,9 +6,46 @@ struct SetupOAuthView: View {
     var includesChatGPT = true
     @State private var enteredConfirmations: [UUID: String] = [:]
     @State private var revokeCandidate: OAuthConnection?
+    @State private var showingOtherConnections = false
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if includesChatGPT { SetupRelayView(model: model) }
+            if includesChatGPT {
+                DisclosureGroup("Claude und eigene Anschlüsse", isExpanded: Binding(
+                    get: { showingOtherConnections || !model.oauthPending.isEmpty },
+                    set: { showingOtherConnections = $0 })) {
+                    standardOAuth.padding(.top, 14)
+                }
+            } else {
+                standardOAuth
+            }
+        }
+        .task { await model.refreshOAuth() }
+        .confirmationDialog("Dokumentzugriff für diesen Chatbot bestätigen?", isPresented: Binding(get: { model.oauthApproval != nil }, set: { if !$0 { model.oauthApproval = nil } }), titleVisibility: .visible) {
+            if let approval = model.oauthApproval {
+                Button("Ausgewählte Dokumente freigeben") { model.approveOAuth(approval); model.oauthApproval = nil }
+            }
+            Button("Abbrechen", role: .cancel) { model.oauthApproval = nil }
+        } message: {
+            if let approval = model.oauthApproval {
+                Text("\(approval.request.provider.title) erhält lesenden Zugriff auf \(SetupText.selectedDocuments(approval.profile.allowedDocumentIDs.count)) aus „\(approval.profile.connectionName)“. Angeforderte Inhalte können an den Cloud-Anbieter übergeben werden.")
+            }
+        }
+        .confirmationDialog("Chatbot-Zugriff widerrufen?", isPresented: Binding(get: { revokeCandidate != nil }, set: { if !$0 { revokeCandidate = nil } }), titleVisibility: .visible) {
+            if let connection = revokeCandidate {
+                Button("Zugriff widerrufen", role: .destructive) { model.revokeOAuth(connection); revokeCandidate = nil }
+            }
+            Button("Behalten", role: .cancel) { revokeCandidate = nil }
+        } message: {
+            if let connection = revokeCandidate {
+                let name = model.connections.first { $0.connectionID == connection.profileID }?.connectionName ?? "nicht mehr verfügbare Dokumentauswahl"
+                Text("\(connection.provider.title) verliert den Zugriff auf „\(name)“. Bereits übertragene Inhalte werden dadurch nicht zurückgerufen; deine Originale bleiben auf diesem Mac.")
+            }
+        }
+    }
+
+    private var standardOAuth: some View {
+        VStack(alignment: .leading, spacing: 18) {
             Text("Standard-OAuth für selbst betriebene Anschlüsse und Claude.").foregroundStyle(.secondary)
             if let configuration = model.oauthConfiguration {
                 LabeledContent("Verbindungsadresse", value: configuration.resource).textSelection(.enabled)
@@ -79,27 +116,6 @@ struct SetupOAuthView: View {
             if !model.oauthError.isEmpty { SetupNotice(text: model.oauthError, warning: true) }
             Text("Originale und Texterkennung bleiben auf diesem Mac. Angeforderte, freigegebene Inhalte werden lokal bereinigt und dem Chatbot übergeben. Du kannst den Zugriff hier jederzeit widerrufen.").font(.caption).foregroundStyle(.secondary)
         }
-        .task { await model.refreshOAuth() }
-        .confirmationDialog("Dokumentzugriff für diesen Chatbot bestätigen?", isPresented: Binding(get: { model.oauthApproval != nil }, set: { if !$0 { model.oauthApproval = nil } }), titleVisibility: .visible) {
-            if let approval = model.oauthApproval {
-                Button("Ausgewählte Dokumente freigeben") { model.approveOAuth(approval); model.oauthApproval = nil }
-            }
-            Button("Abbrechen", role: .cancel) { model.oauthApproval = nil }
-        } message: {
-            if let approval = model.oauthApproval {
-                Text("\(approval.request.provider.title) erhält lesenden Zugriff auf \(SetupText.selectedDocuments(approval.profile.allowedDocumentIDs.count)) aus „\(approval.profile.connectionName)“. Angeforderte Inhalte können an den Cloud-Anbieter übergeben werden.")
-            }
-        }
-        .confirmationDialog("Chatbot-Zugriff widerrufen?", isPresented: Binding(get: { revokeCandidate != nil }, set: { if !$0 { revokeCandidate = nil } }), titleVisibility: .visible) {
-            if let connection = revokeCandidate {
-                Button("Zugriff widerrufen", role: .destructive) { model.revokeOAuth(connection); revokeCandidate = nil }
-            }
-            Button("Behalten", role: .cancel) { revokeCandidate = nil }
-        } message: {
-            if let connection = revokeCandidate {
-                let name = model.connections.first { $0.connectionID == connection.profileID }?.connectionName ?? "nicht mehr verfügbare Dokumentauswahl"
-                Text("\(connection.provider.title) verliert den Zugriff auf „\(name)“. Bereits übertragene Inhalte werden dadurch nicht zurückgerufen; deine Originale bleiben auf diesem Mac.")
-            }
-        }
     }
+
 }

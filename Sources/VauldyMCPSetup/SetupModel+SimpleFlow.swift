@@ -26,8 +26,10 @@ extension SetupModel {
     }
 
     func usesChatGPTRelay(_ profile: MCPAccessProfile) -> Bool {
+        // Earlier setup versions also allowed a locally typed profile in the
+        // relay picker. Its exact saved binding still takes precedence.
+        if (relayState.paired || relayState.pairID != nil), relayState.profileID == profile.connectionID { return true }
         guard profile.connectionKind == .oauth else { return false }
-        if relayState.profileID == profile.connectionID { return true }
         // A self-hosted OAuth connection must not be presented as a ChatGPT relay.
         if oauthConnections.contains(where: { $0.profileID == profile.connectionID }) { return false }
         if showingSetup && relayProfileID == profile.connectionID && clientSelection == "oauth-chatgpt" { return true }
@@ -76,7 +78,7 @@ extension SetupModel {
         }
     }
 
-    private func showSimpleConnection(_ profile: MCPAccessProfile) {
+    func showSimpleConnection(_ profile: MCPAccessProfile) {
         guard !busy, !importing else { return }
         activeConnectionID = profile.connectionID
         editing = profile

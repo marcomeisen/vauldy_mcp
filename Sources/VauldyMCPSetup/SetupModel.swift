@@ -16,8 +16,15 @@ final class SetupModel: ObservableObject {
     @Published var relayRunning = false
     @Published var relayError = ""
     @Published var relayAuthorizing = false
+    @Published var showingRelayRecovery = false
     var relayRefreshing = false
     var relayAuthorizationTask: Task<Void, Never>?
+    var relayActionTask: Task<Void, Never>?
+    var inventoryPresentationTask: Task<Void, Never>?
+    var relayRecoveryContinuation: SetupRelayRecoveryContinuation?
+    var relayRecoveryAfterSetup = false
+    let requestRelay: @Sendable (RelayUIRequest) async throws -> RelayUIResponse
+    private let executableOverride: URL?
     @Published var oauthConfiguration: OAuthConfiguration?
     @Published var oauthOrigin = ""
     @Published var oauthPort = "48731"
@@ -106,26 +113,42 @@ final class SetupModel: ObservableObject {
     var localStore: LocalDocumentStore { LocalDocumentStore(root: installation.root.appendingPathComponent("vault", isDirectory: true)) }
 
     var activeConnection: MCPAccessProfile? { connections.first { $0.connectionID == activeConnectionID } }
-    var localExecutable: URL? { Bundle.main.resourceURL?.appendingPathComponent("vauldy-local") }
+    var localExecutable: URL? { executableOverride ?? Bundle.main.resourceURL?.appendingPathComponent("vauldy-local") }
     var bundledBinary: URL? { Bundle.main.resourceURL?.appendingPathComponent("vauldy-mcp") }
     var bundledStatusApp: URL? { Bundle.main.resourceURL?.appendingPathComponent(MCPStatusApp.bundleName) }
     let installation: MCPInstallation
 
-    init() {
+    convenience init() {
         // Explicit developer/UI verification destination; never infer it from the user's archive.
         let args = CommandLine.arguments
+        let destination: MCPInstallation
         if let index = args.firstIndex(of: "--setup-root"), index + 1 < args.count, args[index + 1].hasPrefix("/") {
             let root = URL(fileURLWithPath: args[index + 1])
-            installation = MCPInstallation(root: root)
-            registration = MCPClientRegistration(home: root.appendingPathComponent("test-client-home"))
-        } else { installation = MCPInstallation(); registration = MCPClientRegistration() }
+            destination = MCPInstallation(root: root)
+        } else { destination = MCPInstallation() }
+        self.init(installation: destination, relayRequest: { request in
+            try await RelayUIControl(installation: destination).request(request)
+        }, executable: nil, automaticMonitoring: true)
+    }
+
+    /// An isolated dependency boundary for native routing tests. Merely creating
+    /// this model does not launch a menu, relay, monitor, importer or OCR worker.
+    init(installation: MCPInstallation,
+         relayRequest: @escaping @Sendable (RelayUIRequest) async throws -> RelayUIResponse,
+         executable: URL?, automaticMonitoring: Bool = false) {
+        self.installation = installation
+        requestRelay = relayRequest
+        executableOverride = executable
+        registration = automaticMonitoring && !CommandLine.arguments.contains("--setup-root")
+            ? MCPClientRegistration()
+            : MCPClientRegistration(home: installation.root.appendingPathComponent("test-client-home"))
         uiFlowPreferences = SetupFlowPreferences(root: installation.root)
         localSnapshotURL = localStore.snapshotURL
         refreshConnections()
-        if FileManager.default.isExecutableFile(atPath: installation.binaryURL.path) {
+        if automaticMonitoring, FileManager.default.isExecutableFile(atPath: installation.binaryURL.path) {
             showStatusMenu()
         }
-        startMonitoring()
+        if automaticMonitoring { startMonitoring() }
     }
     func refreshConnections() {
         do {

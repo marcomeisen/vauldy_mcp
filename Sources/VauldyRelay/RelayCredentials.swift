@@ -6,7 +6,7 @@ import VauldyMCPRuntime
 import VauldyCore
 
 public enum RelayFailure: LocalizedError {
-    case unavailable, notProvisioned, signInRequired, changedSignIn, changedGrant, credentials, ownerApprovalRequired
+    case unavailable, notProvisioned, signInRequired, changedSignIn, changedGrant, grantUnavailable, credentials, ownerApprovalRequired
     public var errorDescription: String? {
         switch self {
         case .unavailable: "Die ChatGPT-Verbindung ist derzeit nicht erreichbar. Bitte erneut versuchen."
@@ -14,6 +14,7 @@ public enum RelayFailure: LocalizedError {
         case .signInRequired: "Bitte in Vauldy erneut mit ChatGPT anmelden."
         case .changedSignIn: "Die Anmeldung hat sich inzwischen geändert. Bitte den Verbindungsstatus erneut prüfen. Es wurde keine Verbindung entfernt."
         case .changedGrant: "Die lokale Dokumentfreigabe hat sich geändert. Bitte den Zugriff erneut bestätigen."
+        case .grantUnavailable: "Die gespeicherte ChatGPT-Anmeldung gehört zu einer Dokumentfreigabe, die auf diesem Mac nicht mehr verfügbar ist. Wähle in Vauldy „Verbindung neu einrichten“."
         case .ownerApprovalRequired: "Bitte den Schlüsselbundzugriff einmal bewusst in Vauldy bestätigen. Die Verbindung bleibt gespeichert."
         case .credentials: "Die geschützte Verbindungsablage ist nicht verfügbar."
         }
@@ -38,7 +39,10 @@ public struct RelayCredentials: Codable, Sendable {
     public func validatedProfile(installation: MCPInstallation) throws -> URL {
         guard paired, let profileID, let revision else { throw RelayFailure.signInRequired }
         let url = installation.profileURL(profileID)
-        let p = try FileMCPProfileSource(url: url).load()
+        let p: MCPAccessProfile
+        do { p = try FileMCPProfileSource(url: url).load() }
+        catch { throw RelayFailure.grantUnavailable }
+        guard p.connectionID == profileID else { throw RelayFailure.grantUnavailable }
         guard p.enabled, p.acknowledgedCloudDisclosure, p.revision == revision, try profileFingerprint == Self.fingerprint(p) else { throw RelayFailure.changedGrant }
         return url
     }
@@ -122,10 +126,30 @@ public struct RelayCredentialStore: Sendable {
             }
         }
     }
-    public func clearDevice(expectedToken: String? = nil) throws {
+    /// Resolve an explicit disconnect against the current saved identity before
+    /// stopping anything. A stale UI action must not stop another connection.
+    func prepareDisconnect(expected: RelayCredentials?, expectedProfileID: UUID?) throws -> RelayCredentials? {
         try locked {
-            guard let c = try load() else { return }
-            if let expectedToken, c.deviceToken != expectedToken { return }
+            let current = try load()
+            if let expectedProfileID {
+                guard current?.profileID == expectedProfileID else { throw RelayFailure.changedSignIn }
+            }
+            guard current?.profileID == expected?.profileID,
+                  current?.deviceToken == expected?.deviceToken,
+                  current?.pairID == expected?.pairID,
+                  current?.paired == expected?.paired else { throw RelayFailure.changedSignIn }
+            try RelayService(installation: installation).requestStop()
+            return current
+        }
+    }
+    /// Completing a disconnect requires the exact identity observed before the
+    /// remote operation, including an absent device or pending pairing. A
+    /// browser completion cannot be mistaken for the pending attempt we stopped.
+    public func clearDevice(expected: RelayCredentials) throws {
+        try locked {
+            guard let c = try load(),
+                  c.profileID == expected.profileID, c.deviceToken == expected.deviceToken,
+                  c.pairID == expected.pairID, c.paired == expected.paired else { throw RelayFailure.changedSignIn }
             try saveUnlocked(.init(serviceToken: c.serviceToken))
         }
     }

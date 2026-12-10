@@ -273,6 +273,7 @@ extension SetupModel {
         guard !busy, !accessChanges.contains(profile.connectionID) else { return }
         accessChanges.insert(profile.connectionID)
         let installer = installation, registrar = registration
+        let removesRelayGrant = usesChatGPTRelay(profile)
         Task {
             defer { accessChanges.remove(profile.connectionID) }
             do {
@@ -291,6 +292,27 @@ extension SetupModel {
                 message = "Verbindung gelöscht und Zugriff gesperrt. Deine Dokumente bleiben erhalten."
                 if clientCleanupIncomplete { message += " Ein Eintrag im Chatbot konnte nicht automatisch entfernt werden. Bitte dort prüfen." }
                 failure = clientCleanupIncomplete
+                // Removing a native grant used to leave the ChatGPT device
+                // login pointing at its revoked profile forever. Revoke local
+                // access first, then clean up only that exact saved login.
+                if removesRelayGrant { do {
+                    let status = try await requestRelay(.init(.status))
+                    acceptRelayResponse(status)
+                    if status.error == nil, status.state.profileID == profile.connectionID,
+                       status.state.paired || status.state.pairID != nil {
+                        guard status.state.supportsScopedDisconnect else {
+                            throw InventoryWorkflowProblem(message: "Aktualisiere die Vauldy-Software, um die gespeicherte Anmeldung gezielt zu trennen.")
+                        }
+                        let disconnected = try await requestRelay(.init(.disconnect, profileID: profile.connectionID))
+                        acceptRelayResponse(disconnected)
+                        if let error = disconnected.error { throw InventoryWorkflowProblem(message: error) }
+                    } else if status.state.keychainNeedsApproval || status.error != nil {
+                        throw InventoryWorkflowProblem(message: status.error ?? "Die gespeicherte Anmeldung benötigt eine Mac-Freigabe.")
+                    }
+                } catch {
+                    message += " Die gespeicherte ChatGPT-Anmeldung konnte noch nicht getrennt werden. Öffne die ChatGPT-Verbindung, um sie zu prüfen."
+                    failure = true
+                } }
             } catch { showError((error as? LocalizedError)?.errorDescription ?? "Die Verbindung konnte nicht entfernt werden. Bitte neu laden.") }
             await refreshManagement()
         }
@@ -346,6 +368,7 @@ extension SetupModel {
             } catch { showError((error as? LocalizedError)?.errorDescription ?? "Die Software konnte nicht gewechselt werden.") }
             busy = false
             await refreshManagement()
+            await refreshRelay(explicit: true)
         }
     }
 

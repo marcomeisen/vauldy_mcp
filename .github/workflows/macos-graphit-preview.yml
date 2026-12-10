@@ -32,7 +32,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
       PYTHONUNBUFFERED: '1'
       VAULDY_GRAPHIT_OUTPUT: /tmp/vauldy-graphit-${{ github.run_id }}-${{ github.run_attempt }}
-      VAULDY_GRAPHIT_TEST_FILTER: '(DocumentTitleTests|LayoutDocumentTitleTests|OpeningPageTitleTests|SetupDocumentNameTests|SetupDocumentGuidanceTests|SetupDocumentTimestampTests|SetupImportSelectionTests|SetupSimpleFlowTests|SetupGrantRecoveryTests|InventoryWorkflowTests|MCPPrivacyBoundaryTests)'
+      VAULDY_GRAPHIT_TEST_FILTER: '(DocumentTitleTests|LayoutDocumentTitleTests|OpeningPageTitleTests|SetupDocumentNameTests|SetupDocumentGuidanceTests|SetupDocumentTimestampTests|SetupImportSelectionTests|SetupSimpleFlowTests|SetupGrantRecoveryTests|SetupConnectionRecoveryTests|RelayGrantRecoveryTests|RelayConnectionTests|RelayKeychainInteractionTests|RelayPendingSignInTests|MCPCompanionStateTests|InventoryWorkflowTests|MCPPrivacyBoundaryTests)'
     defaults:
       run:
         shell: bash

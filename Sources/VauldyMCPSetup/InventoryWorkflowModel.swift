@@ -74,6 +74,8 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
     }
     var selectionChanged: Bool { selected != profile.allowedDocumentIDs }
     let didUpdate: @MainActor (RelayUIState?) -> Void
+    var relayDidRespond: (@MainActor (RelayUIResponse) -> Void)?
+    let requestRelay: @Sendable (RelayUIRequest) async throws -> RelayUIResponse
     @Published var step = 0
     @Published var sources: [LocalWatchedFolder] = []
     @Published var sourceIDs: Set<UUID> = []
@@ -101,8 +103,10 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
     var task: Task<Void, Never>?
 
     init(installation: MCPInstallation, executable: URL, profile: MCPAccessProfile, updatesChatGPT: Bool,
+         relayRequest: (@Sendable (RelayUIRequest) async throws -> RelayUIResponse)? = nil,
          didUpdate: @escaping @MainActor (RelayUIState?) -> Void) {
         self.installation = installation; self.profile = profile; self.updatesChatGPT = updatesChatGPT; self.didUpdate = didUpdate
+        requestRelay = relayRequest ?? { request in try await RelayUIControl(installation: installation).request(request) }
         selected = profile.allowedDocumentIDs
         localExecutable = executable
         store = .init(root: installation.root.appendingPathComponent("vault"))
@@ -391,9 +395,10 @@ final class InventoryWorkflowModel: ObservableObject, Identifiable {
             }
             let state: RelayUIState?
             if updatesChatGPT {
-                let response = try await RelayUIControl(installation: installation).request(.init(profileID: profile.connectionID,
+                let response = try await requestRelay(.init(profileID: profile.connectionID,
                     revision: frozen.profile.revision, profileFingerprint: try frozen.profile.disclosureFingerprint(), documentIDs: frozen.ids, snapshotDigest: frozen.digest, nativeVerification: current.nativeVerification,
                     acknowledgedReview: frozen.acknowledgedReview))
+                relayDidRespond?(response)
                 if let problem = response.error { didUpdate(response.state); throw InventoryWorkflowProblem(message: problem) }
                 state = response.state
             } else {
@@ -418,29 +423,48 @@ struct InventoryWorkflowProblem: LocalizedError {
 }
 
 extension SetupModel {
-    func startInventoryWorkflow(profile requested: MCPAccessProfile? = nil, newDocuments: Bool = false, sources: Bool = false) {
-        guard !busy, !importing, let target = requested ?? activeConnection, let executable = localExecutable else { return }
+    func startInventoryWorkflow(profile requested: MCPAccessProfile? = nil, newDocuments: Bool = false,
+                                sources: Bool = false, guidedChatGPT: Bool = false) {
+        guard connectionActionAvailable() else { return }
+        guard let requestedProfile = requested ?? activeConnection else {
+            relayError = "Wähle zuerst die Dokumentfreigabe aus, die du mit ChatGPT verwenden möchtest."
+            presentRelayRecovery()
+            return
+        }
+        guard let executable = localExecutable else {
+            relayError = "Die Vauldy-Programme fehlen. Öffne das vollständige Installationspaket und aktualisiere die Software."
+            showError(relayError)
+            return
+        }
         busy = true
-        Task {
-            defer { busy = false }
+        inventoryPresentationTask = Task {
+            defer { busy = false; inventoryPresentationTask = nil }
             do {
+                // Re-read the exact profile; a stale list entry cannot resurrect
+                // a removed grant or substitute another similarly named one.
+                let target = try FileMCPProfileSource(url: installation.profileURL(requestedProfile.connectionID)).load()
+                guard target.connectionID == requestedProfile.connectionID else { throw MCPAccessError.stale }
                 var paired = false
-                if target.connectionKind == .oauth {
-                    let response = try await relayControl.request(.init(.status))
-                    relayState = response.state; relayRunning = response.state.running
+                if target.connectionKind == .oauth || guidedChatGPT || usesChatGPTRelay(target) {
+                    let response = try await requestRelay(.init(.status))
+                    acceptRelayResponse(response)
                     if response.state.keychainNeedsApproval {
                         section = .oauth
-                        throw InventoryWorkflowProblem(message: "Bestätige unter Verbindungen den Schlüsselbundzugriff, damit Vauldy die zugehörige ChatGPT-Freigabe sicher aktualisieren kann.")
+                        throw InventoryWorkflowProblem(message: "Bestätige zuerst den Schlüsselbundzugriff über „Mac-Freigabe bestätigen“. Danach kannst du die Dokumentauswahl öffnen.")
                     }
                     if let error = response.error { throw InventoryWorkflowProblem(message: error) }
                     paired = response.state.paired && response.state.profileID == target.connectionID
+                    if paired && response.state.grantProfileUnavailable {
+                        presentRelayRecovery()
+                        throw InventoryWorkflowProblem(message: "Die Dokumentfreigabe dieser Anmeldung ist nicht mehr verfügbar. Richte die Verbindung mit einer vorhandenen Auswahl neu ein.")
+                    }
                     if paired && !response.state.supportsGrantUpdate {
                         section = .settings
                         throw InventoryWorkflowProblem(message: "Aktualisiere unter Einstellungen die Vauldy-Software, um diese Freigabe zu bearbeiten.")
                     }
                 }
                 let workflow = InventoryWorkflowModel(installation: installation, executable: executable, profile: target,
-                    updatesChatGPT: paired) { [weak self] state in
+                    updatesChatGPT: paired, relayRequest: requestRelay) { [weak self] state in
                         guard let self else { return }
                         if let state { self.relayState = state; self.relayRunning = state.running }
                         self.refreshConnections()
@@ -450,13 +474,29 @@ extension SetupModel {
                             self.load(URL(fileURLWithPath: updated.vaultPath), profile: updated)
                         }
                     }
+                workflow.relayDidRespond = { [weak self] response in self?.acceptRelayResponse(response) }
                 workflow.onlyUnshared = newDocuments
                 workflow.step = sources ? 0 : 1
                 activeConnectionID = target.connectionID
+                if guidedChatGPT {
+                    editing = target
+                    relayProfileID = target.connectionID
+                    clientSelection = "oauth-chatgpt"
+                    showingSetup = true
+                }
                 inventoryWorkflow = workflow
                 if showingSetup { setupStep = 1 }
+                failure = false; message = ""
                 if !sources { workflow.reportOnly() }
-            } catch { showError(error.localizedDescription) }
+            } catch {
+                relayError = error.localizedDescription
+                if (relayState.paired || relayState.pairID != nil),
+                   relayState.profileID == requestedProfile.connectionID,
+                   (try? FileMCPProfileSource(url: installation.profileURL(requestedProfile.connectionID)).load()) == nil {
+                    presentRelayRecovery()
+                }
+                showError(error.localizedDescription)
+            }
         }
     }
 }
